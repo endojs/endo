@@ -36,10 +36,9 @@ import {
   weakmapHas,
   weakmapSet,
   AggregateError,
+  SuppressedError,
   getOwnPropertyDescriptors,
   ownKeys,
-  create,
-  objectPrototype,
   hasOwn,
 } from '../commons.js';
 import { an, bestEffortStringify } from './stringify-utils.js';
@@ -281,6 +280,29 @@ const tagError = (err, optErrorName = err.name) => {
 };
 
 /**
+ * The own properties that we expect to see on an error object when it is
+ * first constructed. Any other properties added by the constructor are
+ * beyond what is standard. When sanitizing, these should be removed
+ * immediately after construction.
+ * Currently known examples:
+ * - `fileName` and `lineNumber` on Firefox/SpiderMonkey
+ * - `line` on Safari/JSC
+ *
+ * These example properties in particular carry information that should
+ * normally be redacted.
+ */
+const expectedErrorOwnProps = freeze({
+  __proto__: null, // this is syntax, not a property named "__proto__"
+  message: true,
+  stack: true,
+  cause: true,
+  errors: true,
+  error: true,
+  suppressed: true,
+  code: true,
+});
+
+/**
  * Make reasonable best efforts to make a `Passable` error.
  *   - `sanitizeError` will remove any "extraneous" own properties already added
  *     by the host,
@@ -299,8 +321,9 @@ const tagError = (err, optErrorName = err.name) => {
  *
  * However, `sanitizeError` will not, for example, `harden`
  * (i.e., deeply freeze)
- * or ensure that the `cause` or `errors` property satisfy the `Passable`
- * constraints. The purpose of `sanitizeError` is only to protect against
+ * or ensure that the `cause`, `errors`, `error`, or `suppressed` properties
+ * satisfy the `Passable` constraints.
+ * The purpose of `sanitizeError` is only to protect against
  * mischief the host may have already added to the error as created,
  * not to ensure that the error is actually Passable. For that,
  * see `toPassableError` in `@endo/pass-style`.
@@ -309,40 +332,35 @@ const tagError = (err, optErrorName = err.name) => {
  */
 export const sanitizeError = error => {
   const descs = getOwnPropertyDescriptors(error);
-  const {
-    name: _nameDesc,
-    message: _messageDesc,
-    errors: _errorsDesc = undefined,
-    cause: _causeDesc = undefined,
-    stack: _stackDesc = undefined,
-    code: codeDesc = undefined,
-    ...restDescs
-  } = descs;
+  let needNote = false;
+  const droppedNote = {};
 
-  const restNames = ownKeys(restDescs);
-
-  // the spec allows any value, but we drop 'code' if it's not a string
-  if (codeDesc?.value !== undefined && typeof codeDesc.value !== 'string') {
-    arrayPush(restNames, 'code');
-  }
-  if (restNames.length >= 1) {
-    for (const name of restNames) {
+  for (const name of ownKeys(descs)) {
+    if (expectedErrorOwnProps[name]) {
+      // @ts-expect-error TS still confused by symbols as property names
+      const desc = descs[name];
+      if (desc && hasOwn(desc, 'get')) {
+        defineProperty(error, name, {
+          // invoke the getter to convert to data property
+          value: error[name],
+        });
+      }
+    } else {
+      needNote = true;
+      defineProperty(droppedNote, name, {
+        // invoke the getter if needed to convert to data property
+        value: error[name],
+      });
       delete error[name];
     }
-    const dropped = create(objectPrototype, restDescs);
-    const droppedDetails = redactedDetails`originally with properties ${quote(dropped)}`;
+  }
+  if (needNote) {
     // eslint-disable-next-line no-use-before-define
-    note(error, droppedDetails);
+    note(
+      error,
+      redactedDetails`originally with properties ${quote(droppedNote)}`,
+    );
   }
-  for (const name of ownKeys(error)) {
-    // @ts-expect-error TypeScript is still confused by symbols as property keys
-    const desc = descs[name];
-    if (desc && hasOwn(desc, 'get')) {
-      const value = error[name]; // invokes the getter
-      defineProperty(error, name, { value });
-    }
-  }
-  freeze(error);
 };
 
 /**
@@ -353,10 +371,13 @@ const makeError = (
   errConstructor,
   {
     errorName = undefined,
-    cause = undefined,
-    errors = undefined,
     sanitize = true,
     code = undefined,
+    options = undefined,
+    properties = {},
+
+    cause = undefined, // Deprecated. Should be provided in `properties`
+    errors = undefined, // Deprecated. Should be provided in `properties`
   } = {},
 ) => {
   // The first two parameters above cannot be inferred unless this is rewritten
@@ -387,46 +408,66 @@ const makeError = (
   if (hiddenDetails === undefined) {
     throw TypeError(`unrecognized details ${quote(details)}`);
   }
+  // The messageString is overridden by `message` if provided.
   const messageString = getMessageString(hiddenDetails);
-  const opts = cause && { cause };
-  let error;
-  if (typeof AggregateError !== 'undefined' && errCtor === AggregateError) {
-    error = AggregateError(errors || [], messageString, opts);
+  // const opts = cause && { cause };
+  let err;
+  if (
+    typeof AggregateError !== 'undefined' &&
+    errCtor === AggregateError
+  ) {
+    // First arg overridden by `errors` if provided.
+    // A `cause` in `options` is overridden by `cause` if provided.
+    err = AggregateError([], messageString, options);
+  } else if (
+    typeof SuppressedError !== 'undefined' &&
+    errCtor === SuppressedError
+  ) {
+    // First two args overridden by `error` and `suppressed` if provided.
+    // Bizarrely, `SuppressedError` has no options argument and therefore
+    // no direct way to endow it with a `cause`. Nevertheless,
+    // it will be given a `cause` if provided.
+    err = SuppressedError(undefined, undefined, messageString);
   } else {
+    // A `cause` in `options` is overridden by `cause` if provided.
     const ErrorCtor = /** @type {ErrorConstructor} */ (errCtor);
-    error = ErrorCtor(messageString, opts);
-    // Since we need to tolerate `errors` on an AggregateError, we may as well
-    // tolerate it on all errors.
-    if (errors !== undefined) {
-      defineProperty(error, 'errors', {
-        value: errors,
-        writable: true,
-        enumerable: false,
-        configurable: true,
-      });
-    }
-  }
-  if (code !== undefined) {
-    defineProperty(error, 'code', {
-      value: code,
-      writable: true,
-      enumerable: false,
-      configurable: true,
-    });
-  }
-  weakmapSet(hiddenMessageLogArgs, error, getLogArgs(hiddenDetails));
-  if (errorName !== undefined) {
-    tagError(error, errorName);
+    err = ErrorCtor(
+      messageString,
+      options,
+    );
   }
   if (sanitize) {
-    sanitizeError(error);
+    sanitizeError(err);
+  }
+
+  weakmapSet(hiddenMessageLogArgs, err, getLogArgs(hiddenDetails));
+  if (errorName !== undefined) {
+    tagError(err, errorName);
+  }
+
+  // TODO This silently drops non-enumerable properties. Do we care?
+  /** @type {object} */
+  const props = { ...properties };
+  if (cause !== undefined) {
+    props.cause = cause;
+  }
+  if (errors !== undefined) {
+    props.errors = errors;
+  }
+  for (const name of ownKeys(props)) {
+    defineProperty(err, name, {
+      value: props[name],
+    });
+  }
+  if (sanitize) {
+    freeze(err);
   }
   // Externally, the return type below is InstanceType<T> where T extends
   // GenericErrorConstructor. Internally, it's
   // InstanceType<GenericErrorConstructor> for simplicity of implementation.
 
-  //  The next line is a particularly fruitful place to put a breakpoint.
-  return error;
+  // The next line is a particularly fruitful place to put a breakpoint.
+  return err;
 };
 freeze(makeError);
 
