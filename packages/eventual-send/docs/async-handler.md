@@ -391,10 +391,12 @@ copied `prototype` descriptor may still reference the caller-owned prototype.
 
 ## Test-Driven Cycle
 
-Phases 1 through 9 are implemented and covered by
+Phases 1 through 10 are implemented and covered by
 `test/async-handler.test.js`, `test/async-reflect.test.js`, and
 `test/async-client.test.js`, with target construction covered by
-`test/async-target.test.js`. Phase 10 is the next implementation boundary.
+`test/async-target.test.js` and full composition covered by
+`test/async-composition.test.js`. The factory-local PromiseStep forwarding TODO
+is the remaining deferred capability described by this plan.
 
 Create `test/async-handler.test.js` for handler dispatch and
 `test/async-target.test.js` for target construction. Keep the existing
@@ -677,20 +679,12 @@ Implementation:
 
 ## Deferred Decisions
 
-Which makers and returned values become package exports will be decided after
-the complete implementation passes its test suite.
+Which makers and returned values become package exports remains a separate API
+decision. The ponyfills stay internal until that public surface is chosen.
 
-## First Commit Shape
+## Implementation Status
 
-The first implementation commit should stay focused on dispatch:
-
-- add `test/async-handler.test.js` with Phase 1 and Phase 2 tests;
-- replace `localAsyncHandler` with `makeAsyncHandler` in
-  `src/async-handler.js`;
-- update `makeAsyncReflect` to default to `makeAsyncHandler()`;
-- preserve all existing local reflect tests and behavior;
-- defer `src/async-target.js` until the dispatch boundary is established.
-
-The next commit can add `src/async-target.js` with object and proxy creation,
-followed by separate passes for functions, promises, and eventually
-`promiseWatch`.
+The implementation landed in test-driven groups for dispatch, target identity,
+object and proxy targets, function targets, promise targets, factory-local
+PromiseSteps, and final composition coverage. Each group preserves the package
+test and lint gates independently.
