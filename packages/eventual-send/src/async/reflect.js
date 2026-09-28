@@ -58,7 +58,7 @@ export const makeAsyncReflect = (
     options.harden === 'all' ? harden(value) : value;
 
   /**
-   * @param {unknown[]} args
+   * @param {readonly unknown[]} args
    * @param {HandlerOptions} options
    */
   const sanitizeArgs = (args, options) =>
@@ -67,46 +67,81 @@ export const makeAsyncReflect = (
       options,
     );
 
+  /** @param {EventualOptions | undefined} eventualOptions */
+  const captureOptions = eventualOptions => {
+    if (eventualOptions?.result !== undefined) {
+      throw TypeError('eventualOptions.result must be empty');
+    }
+    const sendMode = eventualOptions?.sendMode ?? 'send';
+    if (sendMode !== 'send' && sendMode !== 'sendOnly') {
+      throw TypeError("eventualOptions.sendMode must be 'send' or 'sendOnly'");
+    }
+    const hardenMode = eventualOptions?.harden ?? 'none';
+    if (hardenMode !== 'none' && hardenMode !== 'all') {
+      throw TypeError("eventualOptions.harden must be 'none' or 'all'");
+    }
+    const senderContext = harden(
+      Object.fromEntries(Object.entries(eventualOptions?.senderContext ?? {})),
+    );
+    return harden({ sendMode, harden: hardenMode, senderContext });
+  };
+
   /**
    * @param {unknown} target
    * @param {EventualOptions | undefined} eventualOptions
-   * @param {(resolved: unknown, options: HandlerOptions) => Promise<{ result: Promise<unknown> }>} operation
+   * @param {(resolved: unknown, options: HandlerOptions, args: readonly unknown[] | undefined) => Promise<{ result: Promise<unknown> }>} operation
+   * @param {unknown[]} [args]
    * @returns {Promise<unknown>}
    */
-  const dispatch = (target, eventualOptions, operation) => {
+  const dispatch = (target, eventualOptions, operation, args) => {
+    /** @type {ReturnType<typeof captureOptions> | undefined} */
+    let capturedOptions;
+    /** @type {readonly unknown[] | undefined} */
+    let capturedArgs;
+    let captureFailed = false;
+    /** @type {unknown} */
+    let captureFailure;
+    try {
+      capturedOptions = captureOptions(eventualOptions);
+      capturedArgs = args === undefined ? undefined : Object.freeze([...args]);
+      if (capturedOptions.harden === 'all' && args !== undefined) {
+        harden(args);
+      }
+    } catch (reason) {
+      captureFailed = true;
+      captureFailure = reason;
+    }
     /** @type {HandlerOptions} */
     let handlerOptions;
     /** @type {Promise<unknown>} */
     let resultP;
     /** @type {Promise<unknown>} */
     let completionP;
-    let sendOnly = false;
-    let hardenAll = false;
+    const sendOnly = capturedOptions?.sendMode === 'sendOnly';
+    const hardenAll = capturedOptions?.harden === 'all';
     const queuedP = PromiseCtor.resolve()
       .then(() => {
-        if (eventualOptions?.result !== undefined) {
-          throw TypeError('eventualOptions.result must be empty');
+        if (captureFailed) {
+          throw captureFailure;
         }
-        sendOnly = eventualOptions?.sendMode === 'sendOnly';
-        hardenAll = eventualOptions?.harden === 'all';
+        const metadata = /** @type {NonNullable<typeof capturedOptions>} */ (
+          capturedOptions
+        );
         if (hardenAll) {
           harden(eventualOptions);
         }
         if (sendOnly) {
           completionP.catch(() => undefined);
         }
-        const senderContext = harden(
-          Object.fromEntries(
-            Object.entries(eventualOptions?.senderContext ?? {}),
-          ),
-        );
         handlerOptions = harden({
           result: resultP,
-          senderContext,
-          sendMode: eventualOptions?.sendMode ?? 'send',
-          harden: eventualOptions?.harden ?? 'none',
+          ...metadata,
         });
-        return operation(hardenIfAll(target, handlerOptions), handlerOptions);
+        return operation(
+          hardenIfAll(target, handlerOptions),
+          handlerOptions,
+          capturedArgs,
+        );
       })
       .then(envelope => {
         const result = hardenAll
@@ -126,7 +161,8 @@ export const makeAsyncReflect = (
         }
         throw reason;
       });
-    completionP = queuedP.then(({ result }) => result);
+    harden(queuedP);
+    completionP = harden(queuedP.then(({ result }) => result));
     resultP = harden(
       queuedP.then(
         () => (sendOnly ? undefined : completionP),
@@ -190,13 +226,17 @@ export const makeAsyncReflect = (
    * @returns {Promise<unknown>}
    */
   const apply = (target, thisArg, args, eventualOptions) =>
-    dispatch(target, eventualOptions, (resolved, options) =>
-      handler.apply(
-        resolved,
-        hardenIfAll(thisArg, options),
-        sanitizeArgs(args, options),
-        options,
-      ),
+    dispatch(
+      target,
+      eventualOptions,
+      (resolved, options, capturedArgs) =>
+        handler.apply(
+          resolved,
+          hardenIfAll(thisArg, options),
+          sanitizeArgs(/** @type {unknown[]} */ (capturedArgs), options),
+          options,
+        ),
+      args,
     );
 
   /**
@@ -208,14 +248,18 @@ export const makeAsyncReflect = (
    * @returns {Promise<unknown>}
    */
   const invoke = (target, thisArg, propertyKey, args, eventualOptions) =>
-    dispatch(target, eventualOptions, (resolved, options) =>
-      handler.invoke(
-        resolved,
-        hardenIfAll(thisArg, options),
-        propertyKey,
-        sanitizeArgs(args, options),
-        options,
-      ),
+    dispatch(
+      target,
+      eventualOptions,
+      (resolved, options, capturedArgs) =>
+        handler.invoke(
+          resolved,
+          hardenIfAll(thisArg, options),
+          propertyKey,
+          sanitizeArgs(/** @type {unknown[]} */ (capturedArgs), options),
+          options,
+        ),
+      args,
     );
 
   /**
@@ -228,18 +272,23 @@ export const makeAsyncReflect = (
   function construct(target, args, newTarget, eventualOptions) {
     const hasNewTarget = arguments.length >= 3;
     return /** @type {Promise<object>} */ (
-      dispatch(target, eventualOptions, async (resolved, options) => {
-        const chosenNewTarget = hasNewTarget ? newTarget : resolved;
-        const resolvedNewTarget = await later(chosenNewTarget);
-        return handler.construct(
-          resolved,
-          sanitizeArgs(args, options),
-          hasNewTarget && resolvedNewTarget !== resolved
-            ? harden(resolvedNewTarget)
-            : hardenIfAll(resolvedNewTarget, options),
-          options,
-        );
-      })
+      dispatch(
+        target,
+        eventualOptions,
+        async (resolved, options, capturedArgs) => {
+          const chosenNewTarget = hasNewTarget ? newTarget : resolved;
+          const resolvedNewTarget = await later(chosenNewTarget);
+          return handler.construct(
+            resolved,
+            sanitizeArgs(/** @type {unknown[]} */ (capturedArgs), options),
+            hasNewTarget && resolvedNewTarget !== resolved
+              ? harden(resolvedNewTarget)
+              : hardenIfAll(resolvedNewTarget, options),
+            options,
+          );
+        },
+        args,
+      )
     );
   }
 

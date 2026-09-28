@@ -225,6 +225,12 @@ The reflect layer shallow-copies and freezes argument lists, and hardens
 assigned values, optional continuations, sender context, returned promises, and
 its API surface. The local handler returns a hardened outer promise settling to
 a hardened `{ result }` envelope, whose inner result promise is also hardened.
+`Reflect.async` captures and validates `sendMode`, `harden`, `senderContext`, and
+argument lists when called, before scheduling handler dispatch. Subsequent
+changes to a caller-owned options record or argument list cannot change the
+queued operation. The public result, queue-stage, and completion promises are
+all hardened. Invalid policy values reject the result promise without invoking
+the handler.
 Targets, `thisArg`, `receiver`, individual argument values, and fulfilled
 results remain mutable by default. With `harden: 'all'`, these values are
 hardened too, including resolved targets, the original argument array, and all

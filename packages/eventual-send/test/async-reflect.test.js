@@ -1,7 +1,11 @@
 import test from 'ava';
 
 import { localAsyncHandler } from '../src/async-handler.js';
-import { makeAsyncReflect } from '../src/async-reflect.js';
+import {
+  makeAsyncReflect,
+  whenCompleted,
+  whenQueued,
+} from '../src/async-reflect.js';
 
 const reflect = makeAsyncReflect();
 
@@ -584,6 +588,119 @@ test('reflect rejects a supplied result and sends its result identity and saniti
   t.is(await queuedP, undefined);
   t.is(received.result, queuedP);
   t.is(received.sendMode, 'sendOnly');
+});
+
+test('reflect captures its own options before dispatch', async t => {
+  const seen = [];
+  const handler = {
+    ...localAsyncHandler,
+    get(target, key, receiver, options) {
+      seen.push(options);
+      return localAsyncHandler.get(target, key, receiver, options);
+    },
+  };
+  const customReflect = makeAsyncReflect(Promise, handler);
+  const context = { requestId: 'initial' };
+  const options = {
+    senderContext: context,
+    sendMode: /** @type {'send' | 'sendOnly'} */ ('send'),
+    harden: /** @type {'none' | 'all'} */ ('all'),
+  };
+  const target = { value: { answer: 42 } };
+  const resultP = customReflect.get(target, 'value', target, options);
+  options.sendMode = 'sendOnly';
+  options.harden = 'none';
+  context.requestId = 'changed';
+
+  const value = await resultP;
+  t.is(value, target.value);
+  t.true(Object.isFrozen(value));
+  t.is(seen.length, 1);
+  t.is(seen[0].sendMode, 'send');
+  t.is(seen[0].harden, 'all');
+  t.deepEqual(seen[0].senderContext, { requestId: 'initial' });
+});
+
+test('reflect rejects invalid operation policy before calling a handler', async t => {
+  let calls = 0;
+  const customReflect = makeAsyncReflect(Promise, {
+    ...localAsyncHandler,
+    get() {
+      calls += 1;
+      return Promise.resolve({ result: Promise.resolve(1) });
+    },
+  });
+  const badMode = customReflect.get({}, 'value', undefined, {
+    senderContext: {},
+    sendMode: /** @type {any} */ ('unknown'),
+  });
+  const badHarden = customReflect.get({}, 'value', undefined, {
+    senderContext: {},
+    harden: /** @type {any} */ ('unknown'),
+  });
+  const errors = await Promise.all([
+    t.throwsAsync(badMode, { instanceOf: TypeError }),
+    t.throwsAsync(badHarden, { instanceOf: TypeError }),
+  ]);
+  t.is(errors.length, 2);
+  t.is(calls, 0);
+});
+
+test('reflect captures argument lists without client preprocessing', async t => {
+  const seen = [];
+  const customReflect = makeAsyncReflect(Promise, {
+    ...localAsyncHandler,
+    apply(target, thisArg, args, options) {
+      seen.push(args);
+      return localAsyncHandler.apply(target, thisArg, args, options);
+    },
+  });
+  const args = [1];
+  const resultP = customReflect.apply(value => value, undefined, args);
+  args[0] = 2;
+
+  const result = await resultP;
+  t.is(result, 1);
+  t.deepEqual(seen[0], [1]);
+  t.true(Object.isFrozen(seen[0]));
+});
+
+test('reflect hardens its public queue and completion promises', async t => {
+  const result = reflect.get({ value: 1 }, 'value');
+  const queue = whenQueued(result);
+  const completion = whenCompleted(result);
+
+  t.true(Object.isFrozen(result));
+  t.true(Object.isFrozen(queue));
+  t.true(Object.isFrozen(completion));
+  const completed = await completion;
+  t.is(completed, 1);
+  t.is(await result, 1);
+});
+
+test('reflect hardens custom handler settlements under harden all', async t => {
+  const fulfilled = { value: 1 };
+  const rejected = Error('custom rejection');
+  const customReflect = makeAsyncReflect(Promise, {
+    ...localAsyncHandler,
+    get() {
+      return Promise.resolve({ result: Promise.resolve(fulfilled) });
+    },
+    apply() {
+      return Promise.resolve({ result: Promise.reject(rejected) });
+    },
+  });
+  const options = { senderContext: {}, harden: /** @type {const} */ ('all') };
+
+  const actual = await customReflect.get({}, 'value', undefined, options);
+  t.is(actual, fulfilled);
+  t.true(Object.isFrozen(fulfilled));
+
+  const reason = await t.throwsAsync(
+    customReflect.apply(() => undefined, undefined, [], options),
+  );
+  t.is(reason, rejected);
+  t.true(Object.isFrozen(rejected));
 });
 
 test('reflect operations defer delivery and reject on normal JavaScript errors', async t => {
