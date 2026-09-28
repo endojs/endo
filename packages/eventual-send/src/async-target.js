@@ -100,6 +100,16 @@ export const makeAsyncTargetFactoryConstructor = asyncHandlers => {
     }
 
     /**
+     * @template T
+     * @param {T | PromiseLike<T>} resolution
+     * @returns {Promise<T>}
+     */
+    promiseResolve(resolution) {
+      const target = new Promise(resolve => resolve(resolution));
+      return register(this, target);
+    }
+
+    /**
      * @param {object | null} prototype
      * @param {PropertyDescriptorMap} [properties]
      * @returns {object}

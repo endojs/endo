@@ -258,3 +258,83 @@ test('functionCreate preserves non-constructability', t => {
   t.false(Object.hasOwn(wrapped, 'prototype'));
   t.throws(() => Reflect.construct(wrapped, []), { instanceOf: TypeError });
 });
+
+test('promiseResolve creates and registers a fresh promise identity', async t => {
+  const asyncHandlers = new WeakMap();
+  const partialHandler = harden({});
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(partialHandler);
+  const resolution = Promise.resolve({ value: 1 });
+  const target = targets.promiseResolve(resolution);
+
+  t.not(target, resolution);
+  t.is(asyncHandlers.get(target), partialHandler);
+  const result = await target;
+  t.deepEqual(result, { value: 1 });
+});
+
+test('promiseResolve dispatches on its identity before settlement', async t => {
+  const asyncHandlers = new WeakMap();
+  /** @type {(value: { value: string }) => void} */
+  let resolve = () => {
+    throw Error('Promise resolver was not initialized');
+  };
+  const pending = new Promise(r => {
+    resolve = r;
+  });
+  const calls = [];
+  const partialHandler = harden({
+    get(target, key, receiver) {
+      calls.push([target, key, receiver]);
+      return makeEnvelope('pipelined');
+    },
+  });
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(partialHandler);
+  const target = targets.promiseResolve(pending);
+  const reflectAsync = makeAsyncReflect(
+    Promise,
+    makeAsyncHandler(asyncHandlers),
+  );
+
+  const result = await reflectAsync.get(target, 'value', target);
+  t.is(result, 'pipelined');
+  t.deepEqual(calls, [[target, 'value', target]]);
+
+  resolve({ value: 'settled' });
+  t.deepEqual(await target, { value: 'settled' });
+});
+
+test('promiseResolve follows fulfillment for local fallback', async t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  const target = targets.promiseResolve({ inherited: 3 });
+  const reflectAsync = makeAsyncReflect(
+    Promise,
+    makeAsyncHandler(asyncHandlers),
+  );
+
+  const result = await reflectAsync.get(target, 'inherited', target);
+  t.is(result, 3);
+});
+
+test('promiseResolve retains native thenable and rejection behavior', async t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  let assimilated = false;
+  const target = targets.promiseResolve({
+    then(resolve) {
+      assimilated = true;
+      resolve?.('fulfilled');
+    },
+  });
+  const reason = Error('rejected');
+  const rejected = targets.promiseResolve(Promise.reject(reason));
+
+  const fulfillment = await target;
+  t.is(fulfillment, 'fulfilled');
+  t.true(assimilated);
+  t.is(await t.throwsAsync(rejected), reason);
+});
