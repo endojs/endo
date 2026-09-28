@@ -20,9 +20,10 @@ queue/completion envelope, local `Reflect` behavior, hardening policy,
 identity-based partial-handler dispatch, and promise forwarding based on the
 hand-written, well-tested `shorten` model in `src/handled-promise.js`.
 `Reflect.async` and `Proxy.async` preserve target identity through dispatch.
-The remaining work begins with target constructors that populate the shared
-handler table. The `PromissoryWatcher` contract in the API redesign supplies
-the lifecycle observer surface for the later `promiseWatch` phase.
+The target factory now creates objects, proxies, functions, promises, and
+factory-local `PromiseStep` identities. The `PromissoryWatcher` contract in the
+API redesign supplies their settlement-observer surface. Sharing controlled
+step forwarding with async dispatch remains deferred.
 
 ## Target API
 
@@ -319,12 +320,14 @@ promiseWatch<T, C extends unknown[] = [], TR1 = Fulfilled<T>, TR2 = never>(
 ): PromiseStep<Fulfilled<TR1> | Fulfilled<TR2>>
 ```
 
-It calls `onFulfilled` or `onRejected` once at settlement and calls
-`onForwarded` whenever the ponyfill can detect a more-resolved identity. A
-non-Promissory only invokes `onFulfilled`. The initial implementation must offer
-settlement observation and should detect forwarding when the ponyfill has enough
-control and information to do so; native promises do not expose general
-forwarding detection.
+It calls `onFulfilled` or `onRejected` once at settlement. A non-Promissory only
+invokes `onFulfilled`. The initial implementation stores settlement as outcome
+data in a factory-local `WeakMap`, allowing later watches and callback results
+to adopt local non-thenable steps without creating an unobserved rejecting
+promise. It does not yet call `onForwarded`: sharing controlled forwarding with
+the dispatching handler requires an additional private capability beyond the
+shared handler table. Native promises also do not expose general forwarding
+detection.
 
 ### Transparent function targets
 
@@ -388,10 +391,10 @@ copied `prototype` descriptor may still reference the caller-owned prototype.
 
 ## Test-Driven Cycle
 
-Phases 1 through 8 are implemented and covered by
+Phases 1 through 9 are implemented and covered by
 `test/async-handler.test.js`, `test/async-reflect.test.js`, and
 `test/async-client.test.js`, with target construction covered by
-`test/async-target.test.js`. Phase 9 is the next implementation boundary.
+`test/async-target.test.js`. Phase 10 is the next implementation boundary.
 
 Create `test/async-handler.test.js` for handler dispatch and
 `test/async-target.test.js` for target construction. Keep the existing
@@ -593,18 +596,18 @@ Tests:
 - a non-Promissory invokes only `onFulfilled`;
 - the returned step adopts the selected settlement callback's result;
 - a fresh watched target carries the factory's handler association;
-- `onForwarded(next, ...context)` is called when forwarding occurs through a
-  ponyfill-controlled resolution path;
-- no forwarding event is invented when native Promise behavior hides it.
+- no forwarding event is invented before the factory and dispatching handler
+  share a private forwarding capability.
 
 Implementation:
 
 - implement the `PromissoryWatcher` callback and context contract;
 - implement settlement observation as the required initial ponyfill;
-- record forwarding when the ponyfill has the necessary identity information;
-- emit detectable forwarding from the same edges consumed by `shorten`;
-- document the native Promise cases where forwarding cannot be distinguished
-  from ordinary settlement.
+- keep step settlement in a factory-local `WeakMap` of always-fulfilled outcome
+  promises so rejection remains observable without becoming unhandled;
+- adopt callback results that are native Promissories or local PromiseSteps;
+- leave a `TODO(mfig)` at the boundary where a future private capability will
+  connect controlled forwarding to `shorten` and `onForwarded`.
 
 ### Phase 10: composition and hardening
 
@@ -652,10 +655,10 @@ Implementation:
 6. `promiseResolve` always creates a fresh promise identity and associates the
    factory's handler with it.
 
-7. `promiseWatch` initially provides settlement observation and detects
-   forwarding only where the ponyfill has sufficient control and information.
-   Its watcher callbacks, context arguments, and result types follow the
-   `PromissoryWatcher` contract from the redesign.
+7. `promiseWatch` initially provides factory-local settlement observation. Its
+   watcher callbacks, context arguments, and result types follow the
+   `PromissoryWatcher` contract from the redesign. Controlled forwarding and
+   `onForwarded` remain a documented implementation TODO.
 
 8. Proxy revocation removes the association and revokes synchronously.
 

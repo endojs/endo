@@ -8,6 +8,24 @@ import { makeAsyncTargetFactoryConstructor } from '../src/async-target.js';
 const makeEnvelope = value =>
   harden(Promise.resolve(harden({ result: harden(Promise.resolve(value)) })));
 
+const waitForImmediate = () =>
+  new Promise(resolve => {
+    setImmediate(resolve);
+  });
+
+/**
+ * @param {InstanceType<ReturnType<typeof makeAsyncTargetFactoryConstructor>>} targets
+ * @param {object} step
+ * @returns {Promise<unknown>}
+ */
+const observeStep = (targets, step) =>
+  new Promise((resolve, reject) => {
+    targets.promiseWatch(step, {
+      onFulfilled: resolve,
+      onRejected: reject,
+    });
+  });
+
 test('makeAsyncTargetFactoryConstructor returns a hardened constructor', t => {
   const asyncHandlers = new WeakMap();
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
@@ -337,4 +355,122 @@ test('promiseResolve retains native thenable and rejection behavior', async t =>
   t.is(fulfillment, 'fulfilled');
   t.true(assimilated);
   t.is(await t.throwsAsync(rejected), reason);
+});
+
+test('promiseWatch returns a registered opaque PromiseStep', async t => {
+  const asyncHandlers = new WeakMap();
+  const partialHandler = harden({});
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(partialHandler);
+  const step = targets.promiseWatch(1);
+
+  t.is(Object.getPrototypeOf(step), null);
+  t.deepEqual(Reflect.ownKeys(step), []);
+  t.true(Object.isFrozen(step));
+  t.is(asyncHandlers.get(step), partialHandler);
+
+  const result = await observeStep(targets, step);
+  t.is(result, 1);
+});
+
+test('promiseWatch delivers fulfillment later with context', async t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  const events = [];
+  const step = targets.promiseWatch(
+    Promise.resolve(2),
+    {
+      onForwarded(next, label) {
+        events.push(['forwarded', next, label]);
+      },
+      onFulfilled(value, label) {
+        events.push(['fulfilled', value, label]);
+        const numberValue = /** @type {number} */ (value);
+        return numberValue + 1;
+      },
+      onRejected(reason, label) {
+        events.push(['rejected', reason, label]);
+      },
+    },
+    'context',
+  );
+
+  t.deepEqual(events, []);
+  await waitForImmediate();
+  t.deepEqual(events, [['fulfilled', 2, 'context']]);
+  const result = await observeStep(targets, step);
+  t.is(result, 3);
+});
+
+test('promiseWatch handles rejection and adopts callback results', async t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  const reason = Error('source failed');
+  const step = targets.promiseWatch(
+    Promise.reject(reason),
+    {
+      onRejected(received, increment) {
+        t.is(received, reason);
+        const numberIncrement = /** @type {number} */ (increment);
+        return Promise.resolve(numberIncrement + 1);
+      },
+    },
+    4,
+  );
+
+  const result = await observeStep(targets, step);
+  t.is(result, 5);
+
+  const callbackReason = Error('callback failed');
+  const rejectedStep = targets.promiseWatch('value', {
+    onFulfilled() {
+      throw callbackReason;
+    },
+  });
+  await t.throwsAsync(observeStep(targets, rejectedStep), {
+    is: callbackReason,
+  });
+});
+
+test('promiseWatch preserves rejection without an onRejected callback', async t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  const reason = Error('unhandled by watcher');
+  let fulfilled = false;
+  const step = targets.promiseWatch(Promise.reject(reason), {
+    onFulfilled() {
+      fulfilled = true;
+    },
+  });
+
+  await t.throwsAsync(observeStep(targets, step), { is: reason });
+  t.false(fulfilled);
+});
+
+test('promiseWatch fulfills non-Promissories and adopts local steps', async t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  let rejected = false;
+  const inner = targets.promiseWatch(7, {
+    onRejected() {
+      rejected = true;
+    },
+  });
+  const outer = targets.promiseWatch('start', {
+    onFulfilled() {
+      return inner;
+    },
+    onRejected() {
+      rejected = true;
+    },
+  });
+
+  t.false(rejected);
+  const result = await observeStep(targets, outer);
+  t.is(result, 7);
+  t.false(rejected);
 });

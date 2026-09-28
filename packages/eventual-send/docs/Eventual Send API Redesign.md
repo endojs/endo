@@ -434,6 +434,13 @@ interface PromiseConstructor { // Static methods added to globalThis.Promise
 };
 ```
 
+The initial `AsyncTargetFactory` ponyfill implements `promiseWatch` with opaque,
+non-thenable steps and a factory-local settlement registry. This supports the
+settlement callbacks, context arguments, and adoption of callback results. It
+does not yet emit `onForwarded`; doing so coherently requires a private
+forwarding capability shared with the dispatching async handler so that the same
+edges also participate in operation shortening.
+
 # **Promise.watch (types)**
 
 ```ts
