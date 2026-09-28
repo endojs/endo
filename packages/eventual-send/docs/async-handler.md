@@ -293,7 +293,7 @@ The factory surface described by the redesign is:
 
 ```js
 targets.promiseResolve(resolution);
-targets.objectCreate(prototype);
+targets.objectCreate(prototype, properties);
 targets.newProxy(proxyTarget, proxyHandler);
 targets.proxyRevocable(proxyTarget, proxyHandler);
 targets.functionCreate(wrappedFunction);
@@ -388,10 +388,10 @@ copied `prototype` descriptor may still reference the caller-owned prototype.
 
 ## Test-Driven Cycle
 
-Phases 1 through 6 are implemented and covered by
+Phases 1 through 7 are implemented and covered by
 `test/async-handler.test.js`, `test/async-reflect.test.js`, and
 `test/async-client.test.js`, with target construction covered by
-`test/async-target.test.js`. Phase 7 is the next implementation boundary.
+`test/async-target.test.js`. Phase 8 is the next implementation boundary.
 
 Create `test/async-handler.test.js` for handler dispatch and
 `test/async-target.test.js` for target construction. Keep the existing
@@ -522,7 +522,9 @@ Tests:
 - `makeAsyncTargetFactoryConstructor(asyncHandlers)` returns a hardened
   `AsyncTargetFactory` constructor;
 - a factory instance retains its partial handler;
-- `objectCreate(prototype)` returns a fresh object with the requested prototype;
+- `objectCreate(prototype, properties?)` returns a fresh object with the
+  requested prototype and optional property descriptors, matching
+  `Object.create`;
 - `newProxy(target, handler)` returns and registers a fresh proxy;
 - `proxyRevocable(target, handler)` registers the proxy and returns a revoker
   that synchronously removes the association and revokes the proxy;

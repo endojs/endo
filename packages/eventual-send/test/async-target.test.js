@@ -31,14 +31,28 @@ test('objectCreate registers fresh mutable targets without exposing handlers', a
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
   const targets = new AsyncTargetFactory(partialHandler);
   const prototype = { inherited: true };
+  const properties = {
+    described: {
+      value: 2,
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    },
+  };
 
-  const first = targets.objectCreate(prototype);
+  const first = targets.objectCreate(prototype, properties);
   const second = targets.objectCreate(prototype);
   t.not(first, second);
   t.is(Object.getPrototypeOf(first), prototype);
   t.is(asyncHandlers.get(first), partialHandler);
   t.is(asyncHandlers.get(second), partialHandler);
-  t.deepEqual(Reflect.ownKeys(first), []);
+  t.deepEqual(Object.getOwnPropertyDescriptor(first, 'described'), {
+    value: 2,
+    enumerable: false,
+    writable: true,
+    configurable: true,
+  });
+  t.deepEqual(Reflect.ownKeys(first), ['described']);
   t.false(Object.isFrozen(first));
   Reflect.set(first, 'local', 1);
   t.is(Reflect.get(first, 'local'), 1);
@@ -49,7 +63,7 @@ test('objectCreate registers fresh mutable targets without exposing handlers', a
   );
   const result = await reflectAsync.get(first, 'value', first);
   t.is(result, 'handled value');
-  t.deepEqual(Reflect.ownKeys(first), ['local']);
+  t.deepEqual(Reflect.ownKeys(first), ['described', 'local']);
 });
 
 test('object targets use local fallback for absent handler operations', async t => {
@@ -139,4 +153,108 @@ test('proxyRevocable removes its association and revokes synchronously', async t
   });
   t.is(calls, 1);
   t.false(Object.isFrozen(proxyTarget));
+});
+
+test('functionCreate registers a distinct transparent callable', async t => {
+  const asyncHandlers = new WeakMap();
+  const calls = [];
+  const partialHandler = harden({
+    apply(target, thisArg, args) {
+      calls.push([target, thisArg, args]);
+      return makeEnvelope('async result');
+    },
+  });
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(partialHandler);
+  /**
+   * @this {{ prefix: string }}
+   * @param {number} left
+   * @param {number} right
+   */
+  function original(left, right) {
+    return `${this.prefix}${left + right}`;
+  }
+  const wrapped = targets.functionCreate(original);
+
+  t.not(wrapped, original);
+  t.is(asyncHandlers.get(wrapped), partialHandler);
+  t.false(asyncHandlers.has(original));
+  t.is(wrapped.name, original.name);
+  t.is(wrapped.length, original.length);
+  t.deepEqual(
+    Object.getOwnPropertyDescriptor(wrapped, 'prototype'),
+    Object.getOwnPropertyDescriptor(original, 'prototype'),
+  );
+  t.false(Object.isFrozen(wrapped));
+  t.is(Reflect.apply(wrapped, { prefix: 'sum:' }, [2, 3]), 'sum:5');
+
+  const reflectAsync = makeAsyncReflect(
+    Promise,
+    makeAsyncHandler(asyncHandlers),
+  );
+  const receiver = { prefix: 'ignored:' };
+  const result = await reflectAsync.apply(wrapped, receiver, [4, 5]);
+  t.is(result, 'async result');
+  t.deepEqual(calls, [[wrapped, receiver, [4, 5]]]);
+});
+
+test('functionCreate preserves ordinary method invocation', async t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  /**
+   * @this {{ value: number }}
+   * @param {number} increment
+   */
+  function add(increment) {
+    this.value += increment;
+    return this.value;
+  }
+  const wrapped = targets.functionCreate(add);
+  const receiver = { value: 1, add: wrapped };
+  const reflectAsync = makeAsyncReflect(
+    Promise,
+    makeAsyncHandler(asyncHandlers),
+  );
+
+  const result = await reflectAsync.invoke(receiver, receiver, 'add', [2]);
+  t.is(result, 3);
+  t.is(receiver.value, 3);
+});
+
+test('functionCreate preserves construction and new.target behavior', t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  function Original(value) {
+    this.value = value;
+    this.newTarget = new.target;
+  }
+  const Wrapped = targets.functionCreate(Original);
+
+  const direct = new Wrapped(1);
+  t.true(direct instanceof Original);
+  t.is(direct.value, 1);
+  t.is(direct.newTarget, Original);
+
+  class Derived extends Wrapped {}
+  const derived = new Derived(2);
+  t.true(derived instanceof Derived);
+  t.true(derived instanceof Original);
+  t.is(derived.value, 2);
+  t.true(Object.is(derived.newTarget, Derived));
+});
+
+test('functionCreate preserves non-constructability', t => {
+  const asyncHandlers = new WeakMap();
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(harden({}));
+  const original = (left, right) => left + right;
+  const wrapped = targets.functionCreate(original);
+
+  t.is(wrapped(2, 3), 5);
+  t.is(wrapped.name, original.name);
+  t.is(wrapped.length, original.length);
+  t.false(Object.hasOwn(wrapped, 'prototype'));
+  t.throws(() => Reflect.construct(wrapped, []), { instanceOf: TypeError });
 });

@@ -374,7 +374,9 @@ const asyncTargetFactory = new AsyncTargetFactory(evHandler); // an asynchronous
 const pr = asyncTargetFactory.promiseResolve(resolution);
 
 // …or to a fresh Object  
-const obj = asyncTargetFactory.objectCreate(null);
+const obj = asyncTargetFactory.objectCreate(null, {
+  label: { value: 'target', enumerable: true },
+});
 
 // …or to a fresh Proxy  
 const proxy = asyncTargetFactory.newProxy(proxyTarget, proxyHandler);
