@@ -13,6 +13,9 @@ const skipped = harden({});
 
 const isSkipped = value => value === skipped;
 
+/** @param {unknown} value */
+const targetBox = value => Object.freeze({ value });
+
 /**
  * @param {Metadata} metadata
  * @param {SendMode} sendMode
@@ -30,12 +33,29 @@ const continuedResult = (result, sendMode) => {
   if (sendMode === 'sendOnly') {
     // The queue-stage failure is also observed through whenQueued(result).
     result.catch(() => undefined);
-    return whenCompleted(result);
+    const completion = whenCompleted(result);
+    completion.catch(() => undefined);
+    return completion;
   }
   return result;
 };
 
-/** @type {WeakMap<NodeState, Promise<unknown>>} */
+/**
+ * @param {Promise<unknown>} result
+ * @param {SendMode} sendMode
+ * @param {() => boolean} didContinue
+ */
+const optionalResult = (result, sendMode, didContinue) => {
+  const completion = continuedResult(result, sendMode).then(value =>
+    didContinue() ? value : skipped,
+  );
+  if (sendMode === 'sendOnly') {
+    completion.catch(() => undefined);
+  }
+  return completion;
+};
+
+/** @type {WeakMap<NodeState, Promise<TargetBox>>} */
 const materialized = new WeakMap();
 /** @type {WeakMap<NodeState, () => Promise<unknown>>} */
 const queued = new WeakMap();
@@ -44,14 +64,15 @@ const queued = new WeakMap();
  * @typedef {'send' | 'sendOnly'} SendMode
  * @typedef {'shallow' | 'deep' | 'none'} Recursion
  * @typedef {import('./async-reflect.js').Metadata} Metadata
+ * @typedef {{ value: unknown }} TargetBox
  *
  * @typedef {object} NodeState
- * @property {Promise<unknown>} [targetP]
+ * @property {Promise<TargetBox>} [targetP]
  * @property {Promise<Metadata>} metadataP
  * @property {SendMode} sendMode
  * @property {boolean} optional
  * @property {Recursion} recursion
- * @property {Promise<unknown>} [methodTargetP]
+ * @property {Promise<TargetBox>} [methodTargetP]
  * @property {PropertyKey} [methodKey]
  * @property {boolean} [methodOptional]
  * @property {unknown} [expectedThis]
@@ -63,7 +84,7 @@ const lookupTarget = value => (value == null ? value : Object(value));
 /**
  * @param {NodeState} state
  * @param {ReturnType<typeof makeAsyncReflect>} asyncReflect
- * @returns {Promise<unknown>}
+ * @returns {Promise<TargetBox>}
  */
 const materializeP = (state, asyncReflect) => {
   if (state.targetP !== undefined) {
@@ -77,15 +98,43 @@ const materializeP = (state, asyncReflect) => {
     throw TypeError('Invalid async client node state');
   }
   const { methodKey } = state;
-  const operationP = state.methodTargetP.then(resolution =>
+  const operationP = state.methodTargetP.then(({ value: resolution }) =>
     state.metadataP.then(metadata => {
       if (isSkipped(resolution)) {
-        return { result: Promise.resolve(skipped), queue: Promise.resolve() };
+        return { result: skipped, queue: Promise.resolve() };
       }
       if (state.methodOptional === true && resolution == null) {
-        return { result: Promise.resolve(skipped), queue: Promise.resolve() };
+        return { result: skipped, queue: Promise.resolve() };
       }
       const target = lookupTarget(resolution);
+      if (state.methodOptional === true) {
+        let continued = false;
+        const publicResult = asyncReflect.optional(
+          target,
+          present => {
+            continued = true;
+            if (isSkipped(present)) {
+              return skipped;
+            }
+            const presentTarget = lookupTarget(present);
+            return asyncReflect.get(
+              presentTarget,
+              methodKey,
+              presentTarget,
+              reflectOptions(metadata, 'send'),
+            );
+          },
+          reflectOptions(metadata, state.sendMode),
+        );
+        return {
+          result: optionalResult(
+            publicResult,
+            state.sendMode,
+            () => continued,
+          ),
+          queue: whenQueued(publicResult),
+        };
+      }
       const publicResult = asyncReflect.get(
         target,
         methodKey,
@@ -98,7 +147,7 @@ const materializeP = (state, asyncReflect) => {
       };
     }),
   );
-  const result = operationP.then(operation => operation.result);
+  const result = operationP.then(operation => targetBox(operation.result));
   materialized.set(state, result);
   queued.set(state, () => operationP.then(operation => operation.queue));
   return result;
@@ -117,7 +166,9 @@ const resultP = (state, asyncReflect) => {
       .then(() => queued.get(state)?.() ?? state.metadataP)
       .then(() => undefined);
   }
-  return targetP.then(value => (isSkipped(value) ? undefined : harden(value)));
+  return targetP
+    .then(({ value }) => value)
+    .then(value => (isSkipped(value) ? undefined : harden(value)));
 };
 
 /**
@@ -155,12 +206,6 @@ export const makeAsyncClient = (
   PromiseCtor = Promise,
   asyncReflect = makeAsyncReflect(PromiseCtor),
 ) => {
-  /**
-   * @param {unknown} target
-   * @returns {Promise<unknown>}
-   */
-  const later = target => PromiseCtor.resolve().then(() => target);
-
   /**
    * @param {Partial<Metadata> | undefined} options
    * @param {boolean} complete
@@ -279,29 +324,35 @@ export const makeAsyncClient = (
         const optionalCall = optional || state.methodOptional === true;
         const operationRecordP = state.metadataP.then(metadata =>
           state.methodTargetP !== undefined && state.methodKey !== undefined
-            ? state.methodTargetP.then(resolution => {
+            ? state.methodTargetP.then(({ value: resolution }) => {
                 if (isSkipped(resolution)) {
                   return {
-                    result: PromiseCtor.resolve(skipped),
+                    result: skipped,
                     queue: PromiseCtor.resolve(),
                   };
                 }
                 if (optionalCall && resolution == null) {
                   return {
-                    result: PromiseCtor.resolve(skipped),
+                    result: skipped,
                     queue: PromiseCtor.resolve(),
                   };
                 }
                 const target = lookupTarget(resolution);
                 if (optionalCall) {
+                  let continued = false;
                   const publicResult = asyncReflect.optional(
                     target,
-                    present =>
-                      asyncReflect
+                    present => {
+                      continued = true;
+                      if (isSkipped(present)) {
+                        return skipped;
+                      }
+                      const presentTarget = lookupTarget(present);
+                      return asyncReflect
                         .get(
-                          present,
+                          presentTarget,
                           state.methodKey,
-                          present,
+                          presentTarget,
                           reflectOptions(metadata, 'send'),
                         )
                         .then(method =>
@@ -309,15 +360,20 @@ export const makeAsyncClient = (
                             ? skipped
                             : asyncReflect.apply(
                                 method,
-                                resolution,
+                                present,
                                 args,
                                 reflectOptions(metadata, 'send'),
                               ),
-                        ),
+                        );
+                    },
                     reflectOptions(metadata, sendMode),
                   );
                   return {
-                    result: continuedResult(publicResult, sendMode),
+                    result: optionalResult(
+                      publicResult,
+                      sendMode,
+                      () => continued,
+                    ),
                     queue: whenQueued(publicResult),
                   };
                 }
@@ -333,17 +389,44 @@ export const makeAsyncClient = (
                   queue: whenQueued(publicResult),
                 };
               })
-            : materializeP(state, asyncReflect).then(resolution => {
+            : materializeP(state, asyncReflect).then(({ value: resolution }) => {
                 if (isSkipped(resolution)) {
                   return {
-                    result: PromiseCtor.resolve(skipped),
+                    result: skipped,
                     queue: PromiseCtor.resolve(),
                   };
                 }
                 if (optional && resolution == null) {
                   return {
-                    result: PromiseCtor.resolve(skipped),
+                    result: skipped,
                     queue: PromiseCtor.resolve(),
+                  };
+                }
+                if (optional) {
+                  let continued = false;
+                  const publicResult = asyncReflect.optional(
+                    resolution,
+                    present => {
+                      continued = true;
+                      if (isSkipped(present)) {
+                        return skipped;
+                      }
+                      return asyncReflect.apply(
+                        present,
+                        undefined,
+                        args,
+                        reflectOptions(metadata, 'send'),
+                      );
+                    },
+                    reflectOptions(metadata, sendMode),
+                  );
+                  return {
+                    result: optionalResult(
+                      publicResult,
+                      sendMode,
+                      () => continued,
+                    ),
+                    queue: whenQueued(publicResult),
                   };
                 }
                 const publicResult = asyncReflect.apply(
@@ -358,7 +441,9 @@ export const makeAsyncClient = (
                 };
               }),
         );
-        const operationP = operationRecordP.then(operation => operation.result);
+        const operationP = operationRecordP.then(operation =>
+          targetBox(operation.result),
+        );
         if (sendMode === 'sendOnly') {
           operationP.catch(() => undefined);
         }
@@ -446,7 +531,7 @@ export const makeAsyncClient = (
       );
       return makeNode(
         {
-          targetP: metadataP.then(() => later(target)),
+          targetP: metadataP.then(() => targetBox(target)),
           metadataP,
           sendMode,
           optional,

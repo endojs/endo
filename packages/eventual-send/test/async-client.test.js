@@ -1,8 +1,12 @@
 import test from 'ava';
+import harden from '@endo/harden';
 
 import { E as TypeE } from '../src/E2.js';
 import { makeAsyncClient } from '../src/async-client.js';
-import { localAsyncHandler } from '../src/async-handler.js';
+import {
+  localAsyncHandler,
+  makeAsyncHandler,
+} from '../src/async-handler.js';
 import { makeAsyncReflect } from '../src/async-reflect.js';
 
 const E = makeAsyncClient();
@@ -380,6 +384,147 @@ test('E2 client delegates gets, applies, and invokes to Reflect.async', async t 
   t.is(await client(() => 4)(), 4);
   t.is(await client(target).method(), 3);
   t.deepEqual(calls, ['get', 'apply', 'invoke']);
+});
+
+test('E2 preserves associated promise identity through Reflect.async', async t => {
+  const asyncHandlers = new WeakMap();
+  const handler = makeAsyncHandler(asyncHandlers);
+  const client = makeAsyncClient(
+    Promise,
+    makeAsyncReflect(Promise, handler),
+  );
+  let resolveTarget;
+  const pending = new Promise(resolve => {
+    resolveTarget = resolve;
+  });
+  const seen = [];
+  asyncHandlers.set(
+    pending,
+    harden({
+      get(target, key) {
+        seen.push([target, key]);
+        return harden(
+          Promise.resolve(
+            harden({ result: harden(Promise.resolve('pipelined')) }),
+          ),
+        );
+      },
+    }),
+  );
+
+  const resultP = client.Send(pending).value;
+  setImmediate(() => resolveTarget({ value: 'settled' }));
+  const result = await resultP;
+  t.is(result, 'pipelined');
+  t.deepEqual(seen, [[pending, 'value']]);
+});
+
+test('E2 invokes an associated promise method atomically', async t => {
+  const asyncHandlers = new WeakMap();
+  const client = makeAsyncClient(
+    Promise,
+    makeAsyncReflect(Promise, makeAsyncHandler(asyncHandlers)),
+  );
+  /** @type {(value: unknown) => void} */
+  let resolveTarget = () => t.fail('resolveTarget was not initialized');
+  const pending = new Promise(resolve => {
+    resolveTarget = resolve;
+  });
+  asyncHandlers.set(
+    pending,
+    harden({
+      invoke(target, thisArg, key, args) {
+        t.is(target, pending);
+        t.is(thisArg, pending);
+        t.is(key, 'method');
+        t.deepEqual(args, [3]);
+        return harden(
+          Promise.resolve(
+            harden({ result: harden(Promise.resolve('invoked')) }),
+          ),
+        );
+      },
+    }),
+  );
+
+  const resultP = client.Send(pending).method(3);
+  setImmediate(() => resolveTarget({ method: () => 'settled' }));
+  const result = await resultP;
+  t.is(result, 'invoked');
+});
+
+test('E2 Meta failure prevents associated-target dispatch', async t => {
+  const asyncHandlers = new WeakMap();
+  const handler = makeAsyncHandler(asyncHandlers);
+  const client = makeAsyncClient(
+    Promise,
+    makeAsyncReflect(Promise, handler),
+  );
+  const target = {};
+  let dispatched = false;
+  asyncHandlers.set(
+    target,
+    harden({
+      get() {
+        dispatched = true;
+        return harden(
+          Promise.resolve(harden({ result: harden(Promise.resolve(1)) })),
+        );
+      },
+    }),
+  );
+  const reason = Error('bad metadata');
+
+  const thrown = await t.throwsAsync(() =>
+    client.Send(target).then.Meta(() => {
+      throw reason;
+    }).value,
+  );
+  t.is(thrown, reason);
+  t.false(dispatched);
+});
+
+test('E2 associated SendOnly distinguishes queue and completion failures', async t => {
+  const asyncHandlers = new WeakMap();
+  const handler = makeAsyncHandler(asyncHandlers);
+  const client = makeAsyncClient(
+    Promise,
+    makeAsyncReflect(Promise, handler),
+  );
+  const queueFailureTarget = {};
+  const queueReason = Error('queue failed');
+  asyncHandlers.set(
+    queueFailureTarget,
+    harden({
+      get: () => Promise.reject(queueReason),
+    }),
+  );
+
+  const queueThrown = await t.throwsAsync(() =>
+    client.SendOnly(queueFailureTarget).value,
+  );
+  t.is(queueThrown, queueReason);
+
+  const completionFailureTarget = {};
+  const completionReason = Error('completion failed');
+  /** @type {(reason: unknown) => void} */
+  let rejectCompletion = () => t.fail('completion reject was not initialized');
+  asyncHandlers.set(
+    completionFailureTarget,
+    harden({
+      get() {
+        const result = new Promise((_resolve, reject) => {
+          rejectCompletion = reject;
+        });
+        return harden(Promise.resolve(harden({ result: harden(result) })));
+      },
+    }),
+  );
+
+  const queued = await client.SendOnly(completionFailureTarget).value;
+  t.is(queued, undefined);
+  rejectCompletion(completionReason);
+  await nextTurn();
 });
 
 test('E2 static modes carry eventual options across reflect operations', async t => {

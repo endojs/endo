@@ -431,6 +431,11 @@ These decisions bound the current ponyfill:
 4. `Metadata` contains `senderContext` and `harden`. `.then.Meta` updates only
    those fields and preserves send mode, optional state, and branch isolation.
 
+5. Async-handler integration preserves original target identity through
+   `Reflect.async`, including pending promise targets, while retaining lazy
+   property caching, metadata updates, optional chaining, and send-only queue
+   semantics.
+
 ## First Commit Shape
 
 The first implementation commit was kept small:

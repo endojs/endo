@@ -15,14 +15,14 @@ The first implementation remains intentionally narrow:
 - one shared `WeakMap` is the authority for target-to-handler associations;
 - forwarding is tracked separately inside each dispatching handler.
 
-The current code already defines the operation signatures, eventual options,
-queue/completion envelope, local `Reflect` behavior, and hardening policy. The
-new work is to move the local behavior behind `makeAsyncHandler`, preserve the
-original target identity until dispatch, and add target constructors that
-populate the shared handler table. Forwarding should follow the hand-written,
-well-tested `shorten` model in `src/handled-promise.js`. The
-`PromissoryWatcher` contract in the API redesign supplies the lifecycle
-observer surface for `promiseWatch`.
+The current code defines the operation signatures, eventual options,
+queue/completion envelope, local `Reflect` behavior, hardening policy,
+identity-based partial-handler dispatch, and promise forwarding based on the
+hand-written, well-tested `shorten` model in `src/handled-promise.js`.
+`Reflect.async` and `Proxy.async` preserve target identity through dispatch.
+The remaining work begins with target constructors that populate the shared
+handler table. The `PromissoryWatcher` contract in the API redesign supplies
+the lifecycle observer surface for the later `promiseWatch` phase.
 
 ## Target API
 
@@ -387,6 +387,10 @@ internal helper records. It must not harden the fresh function target: its
 copied `prototype` descriptor may still reference the caller-owned prototype.
 
 ## Test-Driven Cycle
+
+Phases 1 through 5 are implemented and covered by
+`test/async-handler.test.js`, `test/async-reflect.test.js`, and
+`test/async-client.test.js`. Phase 6 is the next implementation boundary.
 
 Create `test/async-handler.test.js` for handler dispatch and
 `test/async-target.test.js` for target construction. Keep the existing

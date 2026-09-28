@@ -106,11 +106,8 @@ export const makeAsyncReflect = (
           sendMode: eventualOptions?.sendMode ?? 'send',
           harden: eventualOptions?.harden ?? 'none',
         });
-        return hardenIfAll(target, handlerOptions);
+        return operation(hardenIfAll(target, handlerOptions), handlerOptions);
       })
-      .then(resolved =>
-        operation(hardenIfAll(resolved, handlerOptions), handlerOptions),
-      )
       .then(envelope => {
         const result = hardenAll
           ? envelope.result.then(

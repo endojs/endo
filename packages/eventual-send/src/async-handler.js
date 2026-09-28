@@ -168,24 +168,129 @@ const isObject = value =>
  * @returns {AsyncHandler}
  */
 export const makeAsyncHandler = (asyncHandlers = new WeakMap()) => {
+  /** @type {WeakMap<object, unknown>} */
+  const forwardedTargetToTarget = new WeakMap();
+  const observedTargets = new WeakSet();
+
+  /** @param {unknown} target */
+  const shorten = target => {
+    let mostResolved = target;
+    while (
+      isObject(mostResolved) &&
+      forwardedTargetToTarget.has(mostResolved)
+    ) {
+      mostResolved = forwardedTargetToTarget.get(mostResolved);
+    }
+    while (isObject(target) && !Object.is(target, mostResolved)) {
+      const parent = forwardedTargetToTarget.get(target);
+      forwardedTargetToTarget.set(target, mostResolved);
+      target = parent;
+    }
+    return mostResolved;
+  };
+
+  /**
+   * @param {unknown} target
+   * @param {unknown} resolution
+   */
+  const recordForwarding = (target, resolution) => {
+    const source = shorten(target);
+    const destination = shorten(resolution);
+    if (isObject(source) && !Object.is(source, destination)) {
+      forwardedTargetToTarget.set(source, destination);
+    }
+    return shorten(target);
+  };
+
+  /** @param {unknown} target */
+  const observe = target => {
+    if (!isObject(target) || observedTargets.has(target)) {
+      return;
+    }
+    observedTargets.add(target);
+    Promise.resolve(target).then(
+      resolution => recordForwarding(target, resolution),
+      () => undefined,
+    );
+  };
+
+  /**
+   * @param {keyof AsyncHandler} operation
+   * @param {unknown[]} args
+   * @param {unknown} nextTarget
+   */
+  const retarget = (operation, args, nextTarget) => {
+    const [target] = args;
+    const nextArgs = [...args];
+    nextArgs[0] = nextTarget;
+    const receiverIndex = {
+      get: 2,
+      set: 3,
+      apply: 1,
+      invoke: 1,
+      construct: 2,
+    }[operation];
+    if (
+      receiverIndex !== undefined &&
+      Object.is(nextArgs[receiverIndex], target)
+    ) {
+      nextArgs[receiverIndex] = nextTarget;
+    }
+    return nextArgs;
+  };
+
+  /**
+   * @param {keyof AsyncHandler} operation
+   * @param {unknown[]} args
+   * @param {object | undefined} cacheTarget
+   */
+  const dispatchNow = (operation, args, cacheTarget) => {
+    const target = shorten(args[0]);
+    const targetArgs = retarget(operation, args, target);
+    const customHandler = isObject(target)
+      ? asyncHandlers.get(target)
+      : undefined;
+    const custom = customHandler?.[operation];
+    if (custom != null) {
+      observe(target);
+      return Reflect.apply(custom, customHandler, targetArgs);
+    }
+    return Promise.resolve(target).then(resolution => {
+      if (Object.is(resolution, target)) {
+        return Reflect.apply(
+          localOperations[operation],
+          localOperations,
+          targetArgs,
+        );
+      }
+      const nextTarget = recordForwarding(target, resolution);
+      const nextHandler = isObject(nextTarget)
+        ? asyncHandlers.get(nextTarget)
+        : undefined;
+      if (cacheTarget !== undefined && nextHandler !== undefined) {
+        asyncHandlers.set(cacheTarget, nextHandler);
+      }
+      return dispatchNow(
+        operation,
+        retarget(operation, targetArgs, nextTarget),
+        cacheTarget,
+      );
+    });
+  };
+
   /**
    * @param {keyof AsyncHandler} operation
    * @param {unknown[]} args
    */
-  const dispatch = (operation, args) =>
-    harden(
-      Promise.resolve().then(() => {
-        const target = args[0];
-        const customHandler = isObject(target)
-          ? asyncHandlers.get(target)
-          : undefined;
-        const custom = customHandler?.[operation];
-        if (custom == null) {
-          return Reflect.apply(localOperations[operation], localOperations, args);
-        }
-        return Reflect.apply(custom, customHandler, args);
-      }),
-    );
+  const dispatch = (operation, args) => {
+    const operationP = Promise.resolve().then(() => {
+      const target = args[0];
+      const cacheTarget =
+        isObject(target) && !asyncHandlers.has(target) ? target : undefined;
+      return dispatchNow(operation, args, cacheTarget);
+    });
+    return harden(operationP);
+  };
 
   return harden({
     get: (...args) => dispatch('get', args),
