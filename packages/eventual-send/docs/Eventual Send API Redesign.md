@@ -223,14 +223,20 @@ corresponding `Reflect` operations. `ownKeys` returns an array of own
 string and symbol keys. `construct` accepts an optional `newTarget`.
 The reflect layer shallow-copies and freezes argument lists, and hardens
 assigned values, optional continuations, sender context, returned promises, and
-its API surface. The local handler returns a hardened outer promise settling to
-a hardened `{ result }` envelope, whose inner result promise is also hardened.
+its API surface. Each handler operation returns a promise, not a
+queue/completion envelope. For a local `sendOnly` operation, that promise
+fulfills promptly with a private `PromiseStep` representing later completion.
 `Reflect.async` captures and validates `sendMode`, `harden`, `senderContext`, and
 argument lists when called, before scheduling handler dispatch. Subsequent
 changes to a caller-owned options record or argument list cannot change the
 queued operation. The public result, queue-stage, and completion promises are
 all hardened. Invalid policy values reject the result promise without invoking
-the handler.
+the handler. The reflect layer requires a promise from the handler and hardens
+its own queue and completion promises. The queue stage follows the handler's
+Promise/PromiseLike chain until it reaches a `PromiseStep` or plain value. A
+regular send starts watching that chain immediately and follows any
+`PromiseStep` to final settlement; `sendOnly` acknowledges the queue stage and
+suppresses later completion failure.
 Targets, `thisArg`, `receiver`, individual argument values, and fulfilled
 results remain mutable by default. With `harden: 'all'`, these values are
 hardened too, including resolved targets, the original argument array, and all
@@ -242,9 +248,9 @@ receiver rejects.
 `makeAsyncHandler(asyncHandlers = new WeakMap())` creates the dispatching
 handler. Its methods receive the original target, their operation operands, and
 final `{ result, senderContext, sendMode, harden }` metadata. Each handler
-method returns a `Promise<{ result: Promise<unknown> }>`: the outer promise
-settles when the operation is queued, while the inner `result` settles when it
-completes. Associated targets dispatch to their partial handler; missing
+method returns a `Promise<unknown>`. A promise chain may fulfill with a
+`PromiseStep` that represents completion later. Associated targets dispatch to
+their partial handler; missing
 operations follow promises and eventually fall back to the corresponding local
 `Reflect` operation.
 
@@ -253,62 +259,58 @@ The complete handler surface preserves the operand order of the corresponding
 two additional composite operations:
 
 ```ts
-type AsyncOperationResult<T = unknown> = Promise<{
-  result: Promise<T>;
-}>;
-
 type AsyncHandler = {
   get(
     target: unknown,
     propertyKey: PropertyKey,
     receiver: unknown,
     options: HandlerOptions,
-  ): AsyncOperationResult;
+  ): Promise<unknown>;
   has(
     target: unknown,
     propertyKey: PropertyKey,
     options: HandlerOptions,
-  ): AsyncOperationResult<boolean>;
+  ): Promise<unknown>;
   ownKeys(
     target: unknown,
     options: HandlerOptions,
-  ): AsyncOperationResult<PropertyKey[]>;
+  ): Promise<unknown>;
   apply(
     target: unknown,
     thisArg: unknown,
     args: readonly unknown[],
     options: HandlerOptions,
-  ): AsyncOperationResult;
+  ): Promise<unknown>;
   invoke(
     target: unknown,
     thisArg: unknown,
     propertyKey: PropertyKey,
     args: readonly unknown[],
     options: HandlerOptions,
-  ): AsyncOperationResult;
+  ): Promise<unknown>;
   construct(
     target: unknown,
     args: readonly unknown[],
     newTarget: unknown,
     options: HandlerOptions,
-  ): AsyncOperationResult<object>;
+  ): Promise<unknown>;
   set(
     target: unknown,
     propertyKey: PropertyKey,
     value: unknown,
     receiver: unknown,
     options: HandlerOptions,
-  ): AsyncOperationResult<boolean>;
+  ): Promise<unknown>;
   deleteProperty(
     target: unknown,
     propertyKey: PropertyKey,
     options: HandlerOptions,
-  ): AsyncOperationResult<boolean>;
+  ): Promise<unknown>;
   optional(
     target: unknown,
     continuation: (nonNullish: unknown) => unknown,
     options: HandlerOptions,
-  ): AsyncOperationResult;
+  ): Promise<unknown>;
 };
 ```
 
@@ -324,7 +326,7 @@ to `makeAsyncHandler()` by default, while callers that need an
 and forwarding capability. `Proxy.async` preserves original target
 identity through that reflect boundary while retaining its lazy one-property
 cache and call-receiver checks. For pipelined send-only operations, the client
-retains the inner completion promise to supply the next operation, but exposes
+retains the watched completion promise to supply the next operation, but exposes
 only the queue acknowledgement to callers. RPC-specific hardening belongs in a
 future custom handler harness, not in the local fallback.
 

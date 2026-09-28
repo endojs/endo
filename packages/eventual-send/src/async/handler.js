@@ -1,15 +1,16 @@
 // @ts-check
 
 import harden from '@endo/harden';
+import { makeResultStep } from '../target/promise-step.js';
 
 /**
- * @typedef {Required<import('./async-reflect.js').EventualOptions>} HandlerOptions
+ * @typedef {Required<import('./reflect.js').EventualOptions>} HandlerOptions
  */
 
 /**
  * @param {() => unknown} operation
  * @param {HandlerOptions} options
- * @returns {Promise<{ result: Promise<unknown> }>}
+ * @returns {Promise<unknown>}
  */
 const queue = (operation, options) => {
   const operationResult = Promise.resolve().then(operation);
@@ -24,7 +25,9 @@ const queue = (operation, options) => {
         )
       : operationResult,
   );
-  return harden(Promise.resolve(harden({ result })));
+  return options.sendMode === 'sendOnly'
+    ? harden(Promise.resolve(makeResultStep(result)))
+    : result;
 };
 
 const localOperations = harden({

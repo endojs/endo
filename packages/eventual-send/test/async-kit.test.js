@@ -1,10 +1,10 @@
 import test from 'ava';
 import harden from '@endo/harden';
 
-import { makeAsyncKit } from '../src/async-kit.js';
+import { makeAsyncKit } from '../src/async/kit.js';
 
-const makeEnvelope = value =>
-  harden(Promise.resolve(harden({ result: harden(Promise.resolve(value)) })));
+const makeResult = value =>
+  harden(Promise.resolve(value));
 
 const waitForImmediate = () =>
   new Promise(resolve => {
@@ -46,7 +46,7 @@ test('makeAsyncKit composes target dispatch through its hidden handler', async t
     harden({
       invoke(target, thisArg, key, args) {
         calls.push([target, thisArg, key, args]);
-        return makeEnvelope('handled');
+        return makeResult('handled');
       },
     }),
   );
@@ -61,7 +61,7 @@ test('makeAsyncKit instances keep handler associations isolated', async t => {
   const first = makeAsyncKit();
   const second = makeAsyncKit();
   const targets = new first.AsyncTargetFactory(
-    harden({ get: () => makeEnvelope('custom') }),
+    harden({ get: () => makeResult('custom') }),
   );
   const target = targets.objectCreate(null, {
     value: { value: 'local', enumerable: true },
@@ -87,7 +87,7 @@ test('kit PromiseSteps shorten from their handler to their fulfillment', async t
     harden({
       get(target) {
         calls.push(target);
-        return makeEnvelope('pipelined');
+        return makeResult('pipelined');
       },
     }),
   );

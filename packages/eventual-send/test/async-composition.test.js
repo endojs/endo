@@ -1,13 +1,13 @@
 import test from 'ava';
 import harden from '@endo/harden';
 
-import { makeAsyncClient } from '../src/async-client.js';
-import { makeAsyncHandler } from '../src/async-handler.js';
-import { makeAsyncReflect } from '../src/async-reflect.js';
-import { makeAsyncTargetFactoryConstructor } from '../src/async-target.js';
+import { makeAsyncClient } from '../src/async/client.js';
+import { makeAsyncHandler } from '../src/async/handler.js';
+import { makeAsyncReflect } from '../src/async/reflect.js';
+import { makeAsyncTargetFactoryConstructor } from '../src/async/target.js';
 
-const makeEnvelope = value =>
-  harden(Promise.resolve(harden({ result: harden(Promise.resolve(value)) })));
+const makeResult = value =>
+  harden(Promise.resolve(value));
 
 const waitForImmediate = () =>
   new Promise(resolve => {
@@ -36,7 +36,7 @@ test('shared components dispatch client operations to target handlers', async t 
     harden({
       invoke(target, thisArg, key, args) {
         calls.push([target, thisArg, key, args]);
-        return makeEnvelope('handled');
+        return makeResult('handled');
       },
     }),
   );
@@ -51,7 +51,7 @@ test('independent handler tables do not leak target associations', async t => {
   const first = makeComposition();
   const second = makeComposition();
   const targets = new first.AsyncTargetFactory(
-    harden({ get: () => makeEnvelope('custom') }),
+    harden({ get: () => makeResult('custom') }),
   );
   const target = targets.objectCreate(null, {
     value: { value: 'local', enumerable: true },
@@ -70,7 +70,7 @@ test('dispatching handlers retain independent forwarding forests', async t => {
   const partialHandler = harden({
     get(target) {
       handlerCalls.push(target);
-      return makeEnvelope('custom');
+      return makeResult('custom');
     },
   });
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);

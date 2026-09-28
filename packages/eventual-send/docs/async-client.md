@@ -413,8 +413,8 @@ Implementation:
 - defer target following to `Reflect.async` and `makeAsyncHandler`;
 - retain the existing one-property lazy cache, receiver checks, and skipped
   optional-chain sentinel;
-- use the handler's queue/completion envelope to distinguish send-only queue
-  acknowledgement from operation completion.
+- use the handler's promise and any `PromiseStep` to distinguish send-only
+  queue acknowledgement from operation completion.
 
 ## Resolved Design Choices
 
@@ -425,7 +425,7 @@ These decisions bound the current ponyfill:
 
 2. Arguments and fulfilled results are hardened.
 
-3. `src/async-client.js` remains internal/test-only for now rather than
+3. `src/async/client.js` remains internal/test-only for now rather than
    becoming a package subpath export.
 
 4. `Metadata` contains `senderContext` and `harden`. `.then.Meta` updates only
@@ -441,7 +441,7 @@ These decisions bound the current ponyfill:
 The first implementation commit was kept small:
 
 - add `test/async-client.test.js` with Phase 1 and Phase 2 tests;
-- add an unexported ponyfill module at `src/async-client.js`;
+- add an unexported ponyfill module at `src/async/client.js`;
 - make those tests pass without touching the existing `E`/`HandledPromise`
   implementation;
 - leave the package public exports unchanged until the API surface stabilizes.

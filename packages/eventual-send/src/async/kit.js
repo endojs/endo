@@ -2,10 +2,10 @@
 
 import harden from '@endo/harden';
 
-import { makeAsyncClient } from './async-client.js';
-import { makeAsyncHandler } from './async-handler.js';
-import { makeAsyncReflect } from './async-reflect.js';
-import { makeAsyncTargetFactoryConstructor } from './async-target.js';
+import { makeAsyncClient } from './client.js';
+import { makeAsyncHandler } from './handler.js';
+import { makeAsyncReflect } from './reflect.js';
+import { makeAsyncTargetFactoryConstructor } from './target.js';
 
 /**
  * @param {Pick<PromiseConstructor, 'resolve' | 'reject'>} [PromiseCtor]

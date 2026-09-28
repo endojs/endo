@@ -2,12 +2,13 @@ import test from 'ava';
 import harden from '@endo/harden';
 
 import { E as TypeE } from '../src/E2.js';
-import { makeAsyncClient } from '../src/async-client.js';
+import { makeAsyncClient } from '../src/async/client.js';
 import {
   localAsyncHandler,
   makeAsyncHandler,
-} from '../src/async-handler.js';
-import { makeAsyncReflect } from '../src/async-reflect.js';
+} from '../src/async/handler.js';
+import { makeAsyncReflect } from '../src/async/reflect.js';
+import { makeAsyncTargetFactoryConstructor } from '../src/async/target.js';
 
 const E = makeAsyncClient();
 
@@ -403,11 +404,7 @@ test('E2 preserves associated promise identity through Reflect.async', async t =
     harden({
       get(target, key) {
         seen.push([target, key]);
-        return harden(
-          Promise.resolve(
-            harden({ result: harden(Promise.resolve('pipelined')) }),
-          ),
-        );
+        return harden(Promise.resolve('pipelined'));
       },
     }),
   );
@@ -438,11 +435,7 @@ test('E2 invokes an associated promise method atomically', async t => {
         t.is(thisArg, pending);
         t.is(key, 'method');
         t.deepEqual(args, [3]);
-        return harden(
-          Promise.resolve(
-            harden({ result: harden(Promise.resolve('invoked')) }),
-          ),
-        );
+        return harden(Promise.resolve('invoked'));
       },
     }),
   );
@@ -467,9 +460,7 @@ test('E2 Meta failure prevents associated-target dispatch', async t => {
     harden({
       get() {
         dispatched = true;
-        return harden(
-          Promise.resolve(harden({ result: harden(Promise.resolve(1)) })),
-        );
+        return harden(Promise.resolve(1));
       },
     }),
   );
@@ -496,7 +487,9 @@ test('E2 associated SendOnly distinguishes queue and completion failures', async
   asyncHandlers.set(
     queueFailureTarget,
     harden({
-      get: () => Promise.reject(queueReason),
+      get() {
+        throw queueReason;
+      },
     }),
   );
 
@@ -507,6 +500,8 @@ test('E2 associated SendOnly distinguishes queue and completion failures', async
 
   const completionFailureTarget = {};
   const completionReason = Error('completion failed');
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory({});
   /** @type {(reason: unknown) => void} */
   let rejectCompletion = () => t.fail('completion reject was not initialized');
   asyncHandlers.set(
@@ -516,7 +511,7 @@ test('E2 associated SendOnly distinguishes queue and completion failures', async
         const result = new Promise((_resolve, reject) => {
           rejectCompletion = reject;
         });
-        return harden(Promise.resolve(harden({ result: harden(result) })));
+        return harden(Promise.resolve(targets.promiseWatch(result)));
       },
     }),
   );

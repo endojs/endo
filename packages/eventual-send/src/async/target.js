@@ -2,14 +2,14 @@
 
 import harden from '@endo/harden';
 
-import { makeFunctionTargetMethods } from './target/function.js';
-import { getAsyncHandlerForwardingPowers } from './async-handler.js';
-import { makeObjectTargetMethods } from './target/object.js';
-import { makePromiseStepTargetMethods } from './target/promise-step.js';
-import { makePromiseTargetMethods } from './target/promise.js';
-import { makeProxyTargetMethods } from './target/proxy.js';
+import { makeFunctionTargetMethods } from '../target/function.js';
+import { makeObjectTargetMethods } from '../target/object.js';
+import { makePromiseStepTargetMethods } from '../target/promise-step.js';
+import { makePromiseTargetMethods } from '../target/promise.js';
+import { makeProxyTargetMethods } from '../target/proxy.js';
+import { getAsyncHandlerForwardingPowers } from './handler.js';
 
-/** @import { AsyncHandler } from './async-handler.js' */
+/** @import { AsyncHandler } from './handler.js' */
 
 /**
  * @param {WeakMap<object, Partial<AsyncHandler>>} asyncHandlers

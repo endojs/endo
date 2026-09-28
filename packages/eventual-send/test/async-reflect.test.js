@@ -1,15 +1,16 @@
 import test from 'ava';
 
-import { localAsyncHandler } from '../src/async-handler.js';
+import { localAsyncHandler } from '../src/async/handler.js';
+import { makeAsyncTargetFactoryConstructor } from '../src/async/target.js';
 import {
   makeAsyncReflect,
   whenCompleted,
   whenQueued,
-} from '../src/async-reflect.js';
+} from '../src/async/reflect.js';
 
 const reflect = makeAsyncReflect();
 
-test('local handler separates queue acknowledgement from completion', async t => {
+test('local handler returns a completion promise', async t => {
   /** @type {(value: number) => void} */
   let finish = () => t.fail('completion resolver was not installed');
   const pending = new Promise(resolve => {
@@ -22,21 +23,17 @@ test('local handler separates queue acknowledgement from completion', async t =>
     harden: 'none',
   });
   t.true(Object.isFrozen(outer));
-  const envelope = await outer;
-  t.true(Object.isFrozen(envelope));
-  const { result } = envelope;
-  t.true(Object.isFrozen(result));
   let settled = false;
-  result.then(() => {
+  outer.then(() => {
     settled = true;
   });
   await new Promise(resolve => setImmediate(resolve));
   t.false(settled);
   finish(7);
-  t.is(await result, 7);
+  t.is(await outer, 7);
 });
 
-test('local handler harden all covers inner fulfillment and rejection', async t => {
+test('local handler harden all covers fulfillment and rejection', async t => {
   const options = {
     result: Promise.resolve(),
     senderContext: {},
@@ -50,17 +47,13 @@ test('local handler harden all covers inner fulfillment and rejection', async t 
     undefined,
     options,
   );
-  t.is(await fulfilled.result, value);
+  t.is(fulfilled, value);
   t.true(Object.isFrozen(value));
 
   const reason = Error('failed');
-  const rejected = await localAsyncHandler.apply(
-    () => Promise.reject(reason),
-    undefined,
-    [],
-    options,
+  const caught = await t.throwsAsync(
+    localAsyncHandler.apply(() => Promise.reject(reason), undefined, [], options),
   );
-  const caught = await t.throwsAsync(rejected.result);
   t.is(caught, reason);
   t.true(Object.isFrozen(reason));
 });
@@ -96,6 +89,39 @@ test('reflect sendMode selects queue or completion without suppressing normal er
     }),
     undefined,
   );
+});
+
+test('sendOnly stops at a PromiseStep while send watches its settlement', async t => {
+  /** @type {(value: number) => void} */
+  let finish = () => t.fail('completion resolver was not installed');
+  const pending = new Promise(resolve => {
+    finish = resolve;
+  });
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(new WeakMap());
+  const targets = new AsyncTargetFactory({});
+  const step = targets.promiseWatch(pending);
+  const nested = { then: resolve => resolve(Promise.resolve(step)) };
+  const handler = {
+    ...localAsyncHandler,
+    get: () => Promise.resolve(nested),
+  };
+  const customReflect = makeAsyncReflect(Promise, handler);
+  const queued = customReflect.get({}, 'value', undefined, {
+    senderContext: {},
+    sendMode: 'sendOnly',
+  });
+  const sent = customReflect.get({}, 'value');
+  const queuedValue = await queued;
+  t.is(queuedValue, undefined);
+  let settled = false;
+  sent.then(() => {
+    settled = true;
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  t.false(settled);
+  finish(37);
+  t.is(await sent, 37);
+  t.is(await whenCompleted(queued), 37);
 });
 
 test('harden all freezes targets, receivers, argument values, and fulfilled results', async t => {
@@ -554,7 +580,7 @@ test('reflect rejects a supplied result and sends its result identity and saniti
 
   const source = Object.create({ inherited: 'hidden' });
   source.requestId = { value: 'visible' };
-  /** @type {import('../src/async-handler.js').HandlerOptions | undefined} */
+  /** @type {import('../src/async/handler.js').HandlerOptions | undefined} */
   let received;
   const handler = {
     ...localAsyncHandler,
@@ -627,7 +653,7 @@ test('reflect rejects invalid operation policy before calling a handler', async 
     ...localAsyncHandler,
     get() {
       calls += 1;
-      return Promise.resolve({ result: Promise.resolve(1) });
+      return Promise.resolve(1);
     },
   });
   const badMode = customReflect.get({}, 'value', undefined, {
@@ -678,16 +704,55 @@ test('reflect hardens its public queue and completion promises', async t => {
   t.is(await result, 1);
 });
 
+test('reflect rejects handlers that do not return a promise', async t => {
+  const failures = [undefined, {}, 1].flatMap(returned => {
+    const customReflect = makeAsyncReflect(
+      Promise,
+      /** @type {any} */ ({
+        ...localAsyncHandler,
+        get() {
+          return returned;
+        },
+      }),
+    );
+    const sent = customReflect.get({}, 'value');
+    const sendOnly = customReflect.get({}, 'value', undefined, {
+      senderContext: {},
+      sendMode: 'sendOnly',
+    });
+    return [
+      t.throwsAsync(sent, { instanceOf: TypeError }),
+      t.throwsAsync(sendOnly, { instanceOf: TypeError }),
+    ];
+  });
+  const errors = await Promise.all(failures);
+  t.is(errors.length, 6);
+});
+
+test('reflect normalizes and hardens an unhardened handler promise', async t => {
+  const customReflect = makeAsyncReflect(Promise, {
+    ...localAsyncHandler,
+    get() {
+      return Promise.resolve(7);
+    },
+  });
+  const publicResult = customReflect.get({}, 'value');
+  t.true(Object.isFrozen(whenQueued(publicResult)));
+  t.true(Object.isFrozen(whenCompleted(publicResult)));
+  const result = await publicResult;
+  t.is(result, 7);
+});
+
 test('reflect hardens custom handler settlements under harden all', async t => {
   const fulfilled = { value: 1 };
   const rejected = Error('custom rejection');
   const customReflect = makeAsyncReflect(Promise, {
     ...localAsyncHandler,
     get() {
-      return Promise.resolve({ result: Promise.resolve(fulfilled) });
+      return Promise.resolve(fulfilled);
     },
     apply() {
-      return Promise.resolve({ result: Promise.reject(rejected) });
+      return Promise.reject(rejected);
     },
   });
   const options = { senderContext: {}, harden: /** @type {const} */ ('all') };

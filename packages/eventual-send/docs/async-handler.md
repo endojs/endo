@@ -1,6 +1,6 @@
 # Async Handler Implementation Plan
 
-This plan starts from `src/async-handler.js`, `src/async-reflect.js`, and
+This plan starts from `src/async/handler.js`, `src/async/reflect.js`, and
 `docs/Eventual Send API Redesign.md`. It extends the local async operation
 ponyfill with identity-based handler dispatch and an `AsyncTargetFactory` that
 can associate handlers with fresh targets.
@@ -16,7 +16,7 @@ The first implementation remains intentionally narrow:
 - forwarding is tracked separately inside each dispatching handler.
 
 The current code defines the operation signatures, eventual options,
-queue/completion envelope, local `Reflect` behavior, hardening policy,
+queue/completion timing, local `Reflect` behavior, hardening policy,
 identity-based partial-handler dispatch, and promise forwarding based on the
 hand-written, well-tested `shorten` model in `src/handled-promise.js`.
 `Reflect.async` and `Proxy.async` preserve target identity through dispatch.
@@ -112,13 +112,15 @@ the same operation surface currently used by `makeAsyncReflect`:
 Every operation returns:
 
 ```js
-Promise<{ result: Promise<unknown> }>
+Promise<unknown>
 ```
 
-The outer promise settles when the operation has been queued. The inner
-`result` promise settles when the operation completes. This distinction lets
-`sendOnly` acknowledge queueing without exposing a later operation failure,
-while ordinary sends await the completed result.
+The returned Promise/PromiseLike chain marks queue acknowledgement when it
+reaches a `PromiseStep` or plain value. A `PromiseStep` can represent later
+completion. Ordinary sends watch through it to final settlement, while
+`sendOnly` stops at queue acknowledgement and suppresses later completion
+failure. The local fallback returns a prompt promise of a private
+`PromiseStep` for `sendOnly` operations.
 
 The handler table is consulted by identity. Objects and functions can carry
 associations because they are valid `WeakMap` keys. Primitive targets cannot
@@ -181,13 +183,13 @@ The returned handler closes over `asyncHandlers`. For each operation it:
 8. associates an original unassociated promise with a handler discovered on
    its resolution;
 9. otherwise queues the current local operation;
-10. returns the same hardened queue/completion envelope used today.
+10. returns a hardened promise.
 
 Operation selection uses optional call semantics, equivalent to
 `handler[operation]?.(...)`. A missing operation therefore falls through, while
 a present non-callable value throws the ordinary JavaScript `TypeError` instead
 of being treated as absent. A conforming custom operation returns the required
-queue/completion envelope; returning `undefined` is not a valid implementation.
+promise; returning `undefined` is not a valid implementation.
 
 The implementation can preserve the distinction between an absent operation
 and an invalid return value without pre-validating callability:
@@ -198,9 +200,9 @@ const dispatched = custom?.(...args);
 return custom == null ? followPromiseOrUseLocal(...args) : dispatched;
 ```
 
-The custom handler owns the queue/completion envelope for operations it
-implements. The dispatching wrapper must not wrap that envelope in another
-operation or silently convert a custom queue acknowledgement into completion.
+The custom handler owns its returned promise. The dispatching wrapper must not
+replace a custom `PromiseStep` with a completed value or mistake queue
+acknowledgement for operation completion.
 
 The existing local operations remain small adapters around `Reflect.get`,
 `Reflect.has`, `Reflect.ownKeys`, `Reflect.apply`, `Reflect.construct`,
@@ -286,7 +288,7 @@ needs composition passes a handler constructed with the shared table.
 
 ### Composition kit
 
-Add `src/async-kit.js` as the convenient composition boundary:
+Add `src/async/kit.js` as the convenient composition boundary:
 
 ```js
 export const makeAsyncKit = (PromiseCtor = Promise) => {
@@ -306,7 +308,7 @@ tests and specialized composition.
 
 ### Async target factory
 
-Add `src/async-target.js` with a constructor maker bound to a handler table:
+Add `src/async/target.js` with a constructor maker bound to a handler table:
 
 ```ts
 makeAsyncTargetFactoryConstructor(
@@ -325,7 +327,7 @@ const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
 const targets = new AsyncTargetFactory(partialHandler);
 ```
 
-`src/async-target.js` composes category-specific method records from
+`src/async/target.js` composes category-specific method records from
 `src/target/object.js`, `proxy.js`, `function.js`, `promise.js`, and
 `promise-step.js`. Their combined inferred type is the factory instance type.
 The constructor installs the records as non-enumerable prototype methods before
@@ -461,7 +463,7 @@ Tests:
 - each call creates an independent default `WeakMap`;
 - the maker and returned handler are hardened;
 - every operation retains the current local behavior;
-- every operation retains the outer queue/inner completion contract;
+- every operation returns a promise, with a step marking deferred completion;
 - importing the module does not mutate globals.
 
 Implementation:
@@ -586,7 +588,7 @@ Tests:
 
 Implementation:
 
-- add `makeAsyncTargetFactoryConstructor` in `src/async-target.js`;
+- add `makeAsyncTargetFactoryConstructor` in `src/async/target.js`;
 - centralize fresh-target registration;
 - implement object and proxy construction with standard JavaScript operations;
 - harden the maker, constructor/factory surface, and method records where doing

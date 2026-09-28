@@ -1,12 +1,12 @@
 import test from 'ava';
 import harden from '@endo/harden';
 
-import { makeAsyncHandler } from '../src/async-handler.js';
-import { makeAsyncReflect } from '../src/async-reflect.js';
-import { makeAsyncTargetFactoryConstructor } from '../src/async-target.js';
+import { makeAsyncHandler } from '../src/async/handler.js';
+import { makeAsyncReflect } from '../src/async/reflect.js';
+import { makeAsyncTargetFactoryConstructor } from '../src/async/target.js';
 
-const makeEnvelope = value =>
-  harden(Promise.resolve(harden({ result: harden(Promise.resolve(value)) })));
+const makeResult = value =>
+  harden(Promise.resolve(value));
 
 const waitForImmediate = () =>
   new Promise(resolve => {
@@ -29,7 +29,7 @@ const observeStep = (targets, step) =>
 test('makeAsyncTargetFactoryConstructor returns a hardened constructor', t => {
   const asyncHandlers = new WeakMap();
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
-  const partialHandler = { get: () => makeEnvelope('handled') };
+  const partialHandler = { get: () => makeResult('handled') };
   const targets = new AsyncTargetFactory(partialHandler);
 
   t.true(Object.isFrozen(makeAsyncTargetFactoryConstructor));
@@ -48,7 +48,7 @@ test('objectCreate registers fresh mutable targets without exposing handlers', a
   const asyncHandlers = new WeakMap();
   const partialHandler = harden({
     get(target, key) {
-      return makeEnvelope(`handled ${String(key)}`);
+      return makeResult(`handled ${String(key)}`);
     },
   });
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
@@ -93,7 +93,7 @@ test('object targets use local fallback for absent handler operations', async t 
   const asyncHandlers = new WeakMap();
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
   const target = new AsyncTargetFactory(
-    harden({ get: () => makeEnvelope('custom') }),
+    harden({ get: () => makeResult('custom') }),
   ).objectCreate(null);
   Reflect.set(target, 'visible', true);
   const reflectAsync = makeAsyncReflect(
@@ -113,7 +113,7 @@ test('newProxy registers the proxy identity and preserves proxy behavior', async
   const partialHandler = harden({
     get(target, key) {
       calls.push([target, key]);
-      return makeEnvelope('async value');
+      return makeResult('async value');
     },
   });
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
@@ -148,7 +148,7 @@ test('proxyRevocable removes its association and revokes synchronously', async t
   const partialHandler = harden({
     get() {
       calls += 1;
-      return makeEnvelope('handled');
+      return makeResult('handled');
     },
   });
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
@@ -184,7 +184,7 @@ test('functionCreate registers a distinct transparent callable', async t => {
   const partialHandler = harden({
     apply(target, thisArg, args) {
       calls.push([target, thisArg, args]);
-      return makeEnvelope('async result');
+      return makeResult('async result');
     },
   });
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
@@ -309,7 +309,7 @@ test('promiseResolve dispatches on its identity before settlement', async t => {
   const partialHandler = harden({
     get(target, key, receiver) {
       calls.push([target, key, receiver]);
-      return makeEnvelope('pipelined');
+      return makeResult('pipelined');
     },
   });
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);

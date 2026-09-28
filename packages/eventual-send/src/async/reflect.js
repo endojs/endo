@@ -1,9 +1,10 @@
 // @ts-check
 
 import harden from '@endo/harden';
-import { makeAsyncHandler } from './async-handler.js';
+import { watchPromise } from '../target/promise-step.js';
+import { makeAsyncHandler } from './handler.js';
 
-/** @import { AsyncHandler, HandlerOptions } from './async-handler.js' */
+/** @import { AsyncHandler, HandlerOptions } from './handler.js' */
 
 /**
  * @typedef {object} Metadata
@@ -19,7 +20,7 @@ import { makeAsyncHandler } from './async-handler.js';
  * @property {'none' | 'all'} [harden]
  */
 
-/** @type {WeakMap<Promise<unknown>, Promise<{ result: Promise<unknown> }>>} */
+/** @type {WeakMap<Promise<unknown>, Promise<void>>} */
 const queuedOperations = new WeakMap();
 /** @type {WeakMap<Promise<unknown>, Promise<unknown>>} */
 const completedOperations = new WeakMap();
@@ -89,7 +90,7 @@ export const makeAsyncReflect = (
   /**
    * @param {unknown} target
    * @param {EventualOptions | undefined} eventualOptions
-   * @param {(resolved: unknown, options: HandlerOptions, args: readonly unknown[] | undefined) => Promise<{ result: Promise<unknown> }>} operation
+   * @param {(resolved: unknown, options: HandlerOptions, args: readonly unknown[] | undefined) => Promise<unknown>} operation
    * @param {unknown[]} [args]
    * @returns {Promise<unknown>}
    */
@@ -115,11 +116,9 @@ export const makeAsyncReflect = (
     let handlerOptions;
     /** @type {Promise<unknown>} */
     let resultP;
-    /** @type {Promise<unknown>} */
-    let completionP;
     const sendOnly = capturedOptions?.sendMode === 'sendOnly';
     const hardenAll = capturedOptions?.harden === 'all';
-    const queuedP = PromiseCtor.resolve()
+    const handlerResultP = PromiseCtor.resolve()
       .then(() => {
         if (captureFailed) {
           throw captureFailure;
@@ -130,30 +129,19 @@ export const makeAsyncReflect = (
         if (hardenAll) {
           harden(eventualOptions);
         }
-        if (sendOnly) {
-          completionP.catch(() => undefined);
-        }
         handlerOptions = harden({
           result: resultP,
           ...metadata,
         });
-        return operation(
+        const operationResult = operation(
           hardenIfAll(target, handlerOptions),
           handlerOptions,
           capturedArgs,
         );
-      })
-      .then(envelope => {
-        const result = hardenAll
-          ? envelope.result.then(
-              value => harden(value),
-              reason => {
-                harden(reason);
-                throw reason;
-              },
-            )
-          : envelope.result;
-        return harden({ result: harden(result) });
+        if (typeof operationResult?.then !== 'function') {
+          throw TypeError('AsyncHandler must return a promise');
+        }
+        return operationResult;
       })
       .catch(reason => {
         if (hardenAll) {
@@ -161,8 +149,22 @@ export const makeAsyncReflect = (
         }
         throw reason;
       });
-    harden(queuedP);
-    completionP = harden(queuedP.then(({ result }) => result));
+    harden(handlerResultP);
+    const queuedP = harden(handlerResultP.then(() => undefined));
+    const completionP = harden(
+      watchPromise(handlerResultP).then(
+        value => (hardenAll ? harden(value) : value),
+        reason => {
+          if (hardenAll) {
+            harden(reason);
+          }
+          throw reason;
+        },
+      ),
+    );
+    if (sendOnly) {
+      completionP.catch(() => undefined);
+    }
     resultP = harden(
       queuedP.then(
         () => (sendOnly ? undefined : completionP),

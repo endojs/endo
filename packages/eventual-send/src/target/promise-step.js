@@ -21,16 +21,51 @@ import harden from '@endo/harden';
 const isObject = value =>
   (typeof value === 'object' && value !== null) || typeof value === 'function';
 
+/** @type {WeakMap<object, Promise<PromiseStepOutcome>>} */
+const promiseStepToOutcome = new WeakMap();
+
+/** @param {PromiseLike<unknown>} result */
+export const makeResultStep = result => {
+  const step = harden(Object.create(null));
+  promiseStepToOutcome.set(
+    step,
+    Promise.resolve(result).then(
+      value =>
+        Object.freeze({ status: /** @type {const} */ ('fulfilled'), value }),
+      reason =>
+        Object.freeze({ status: /** @type {const} */ ('rejected'), reason }),
+    ),
+  );
+  return step;
+};
+
+/** @param {unknown} value */
+export const watchPromise = value =>
+  Promise.resolve(value).then(resolved => {
+    const outcome = isObject(resolved)
+      ? promiseStepToOutcome.get(resolved)
+      : undefined;
+    if (outcome === undefined) {
+      return resolved;
+    }
+    return outcome.then(result => {
+      if (result.status === 'rejected') {
+        throw result.reason;
+      }
+      return watchPromise(result.value);
+    });
+  });
+
+harden(makeResultStep);
+harden(watchPromise);
+
 /**
  * @param {{
  *   register: <T extends object>(factory: object, target: T) => T,
- *   forwarding?: import('../async-handler.js').AsyncHandlerForwardingPowers,
+ *   forwarding?: import('../async/handler.js').AsyncHandlerForwardingPowers,
  * }} powers
  */
 export const makePromiseStepTargetMethods = ({ register, forwarding }) => {
-  /** @type {WeakMap<object, Promise<PromiseStepOutcome>>} */
-  const promiseStepToOutcome = new WeakMap();
-
   /** @param {unknown} value */
   const fulfilled = value => Object.freeze({ status: 'fulfilled', value });
   /** @param {unknown} reason */

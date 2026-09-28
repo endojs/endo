@@ -5,7 +5,7 @@ import {
   makeAsyncReflect,
   whenCompleted,
   whenQueued,
-} from './async-reflect.js';
+} from './reflect.js';
 
 const { defineProperties } = Object;
 
@@ -63,7 +63,7 @@ const queued = new WeakMap();
 /**
  * @typedef {'send' | 'sendOnly'} SendMode
  * @typedef {'shallow' | 'deep' | 'none'} Recursion
- * @typedef {import('./async-reflect.js').Metadata} Metadata
+ * @typedef {import('./reflect.js').Metadata} Metadata
  * @typedef {{ value: unknown }} TargetBox
  *
  * @typedef {object} NodeState
@@ -229,7 +229,7 @@ export const makeAsyncClient = (
   };
 
   /**
-   * @param {import('./async-reflect.js').EventualOptions | undefined} options
+   * @param {import('./reflect.js').EventualOptions | undefined} options
    * @returns {Metadata}
    */
   const initialMetadata = options => {
@@ -522,7 +522,7 @@ export const makeAsyncClient = (
    * @param {Recursion} recursion
    * @param {SendMode} sendMode
    * @param {boolean} optional
-   * @returns {(target: unknown, eventualOptions?: import('./async-reflect.js').EventualOptions) => any}
+   * @returns {(target: unknown, eventualOptions?: import('./reflect.js').EventualOptions) => any}
    */
   const makeEntry = (recursion, sendMode, optional) =>
     function asyncClientEntry(target, eventualOptions) {

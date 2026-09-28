@@ -4,10 +4,10 @@ import harden from '@endo/harden';
 import {
   localAsyncHandler,
   makeAsyncHandler,
-} from '../src/async-handler.js';
-import { makeAsyncReflect } from '../src/async-reflect.js';
+} from '../src/async/handler.js';
+import { makeAsyncReflect } from '../src/async/reflect.js';
 
-/** @type {import('../src/async-handler.js').HandlerOptions} */
+/** @type {import('../src/async/handler.js').HandlerOptions} */
 const options = harden({
   result: Promise.resolve(),
   senderContext: {},
@@ -15,15 +15,10 @@ const options = harden({
   harden: 'none',
 });
 
-const resultOf = async envelopeP => {
-  const envelope = await envelopeP;
-  return envelope.result;
-};
 
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 
-const makeEnvelope = value =>
-  harden(Promise.resolve(harden({ result: harden(Promise.resolve(value)) })));
+const makeResult = value => harden(Promise.resolve(value));
 
 test('makeAsyncHandler returns independent hardened complete handlers', t => {
   const first = makeAsyncHandler();
@@ -38,7 +33,7 @@ test('makeAsyncHandler returns independent hardened complete handlers', t => {
   }
 });
 
-test('makeAsyncHandler retains local queue and completion behavior', async t => {
+test('makeAsyncHandler returns a hardened completion promise', async t => {
   let read = false;
   const target = {
     get value() {
@@ -47,18 +42,16 @@ test('makeAsyncHandler retains local queue and completion behavior', async t => 
     },
   };
 
-  const envelopeP = makeAsyncHandler().get(
+  const resultP = makeAsyncHandler().get(
     target,
     'value',
     target,
     options,
   );
   t.false(read);
-  const envelope = await envelopeP;
-  t.true(Object.isFrozen(envelopeP));
-  t.true(Object.isFrozen(envelope));
-  t.true(Object.isFrozen(envelope.result));
-  t.is(await envelope.result, 42);
+  t.true(Object.isFrozen(resultP));
+  const result = await resultP;
+  t.is(result, 42);
   t.true(read);
 });
 
@@ -71,27 +64,24 @@ test('makeAsyncHandler dispatches by exact identity with partial fallback', asyn
   const sibling = Object.create(prototype);
   sibling.local = 3;
   const calls = [];
-  const customEnvelope = harden({
-    result: harden(Promise.resolve('custom')),
-  });
+  const customResult = harden(Promise.resolve('custom'));
   asyncHandlers.set(
     associated,
     harden({
       get(target, key, receiver, receivedOptions) {
         calls.push({ target, key, receiver, receivedOptions });
-        return harden(Promise.resolve(customEnvelope));
+        return customResult;
       },
     }),
   );
 
-  const customEnvelopeResult = await handler.get(
+  const customResultValue = await handler.get(
     associated,
     'local',
     associated,
     options,
   );
-  t.is(customEnvelopeResult, customEnvelope);
-  t.is(await customEnvelopeResult.result, 'custom');
+  t.is(customResultValue, 'custom');
   t.deepEqual(calls, [
     {
       target: associated,
@@ -101,9 +91,9 @@ test('makeAsyncHandler dispatches by exact identity with partial fallback', asyn
     },
   ]);
 
-  t.true(await resultOf(handler.has(associated, 'inherited', options)));
-  t.is(await resultOf(handler.get(sibling, 'local', sibling, options)), 3);
-  t.is(await resultOf(handler.optional(7, value => value, options)), 7);
+  t.true(await (handler.has(associated, 'inherited', options)));
+  t.is(await (handler.get(sibling, 'local', sibling, options)), 3);
+  t.is(await (handler.optional(7, value => value, options)), 7);
 });
 
 test('makeAsyncHandler distinguishes proxy and target associations', async t => {
@@ -114,21 +104,21 @@ test('makeAsyncHandler distinguishes proxy and target associations', async t => 
   asyncHandlers.set(
     target,
     harden({
-      get: () => harden(Promise.resolve(harden({ result: Promise.resolve('target') }))),
+      get: () => harden(Promise.resolve('target')),
     }),
   );
   asyncHandlers.set(
     proxy,
     harden({
-      get: () => harden(Promise.resolve(harden({ result: Promise.resolve('proxy') }))),
+      get: () => harden(Promise.resolve('proxy')),
     }),
   );
 
-  const targetResult = await resultOf(
-    handler.get(target, 'value', target, options),
+  const targetResult = await (
+    handler.get(target, 'value', target, options)
   );
   t.is(targetResult, 'target');
-  t.is(await resultOf(handler.get(proxy, 'value', proxy, options)), 'proxy');
+  t.is(await (handler.get(proxy, 'value', proxy, options)), 'proxy');
 });
 
 test('makeAsyncHandler looks up and invokes custom operations later', async t => {
@@ -146,13 +136,13 @@ test('makeAsyncHandler looks up and invokes custom operations later', async t =>
     harden({
       ownKeys(receivedTarget) {
         events.push(['ownKeys', receivedTarget]);
-        return harden(Promise.resolve(harden({ result: Promise.resolve(['ok']) })));
+        return harden(Promise.resolve(['ok']));
       },
     }),
   );
 
-  const resultP = resultOf(
-    makeAsyncHandler(asyncHandlers).ownKeys(target, options),
+  const resultP = (
+    makeAsyncHandler(asyncHandlers).ownKeys(target, options)
   );
   t.deepEqual(events, []);
   const result = await resultP;
@@ -207,7 +197,7 @@ test('associated promises dispatch while pending and shorten after settlement', 
     harden({
       get(target) {
         seen.push(['pending', target]);
-        return makeEnvelope('pipelined');
+        return makeResult('pipelined');
       },
     }),
   );
@@ -216,21 +206,21 @@ test('associated promises dispatch while pending and shorten after settlement', 
     harden({
       get(target) {
         seen.push(['resolution', target]);
-        return makeEnvelope('settled');
+        return makeResult('settled');
       },
     }),
   );
 
-  const pipelined = await resultOf(
-    handler.get(pending, 'value', pending, options),
+  const pipelined = await (
+    handler.get(pending, 'value', pending, options)
   );
   t.is(pipelined, 'pipelined');
   t.deepEqual(seen, [['pending', pending]]);
 
   resolveTarget(resolution);
   await nextTurn();
-  const settled = await resultOf(
-    handler.get(pending, 'value', pending, options),
+  const settled = await (
+    handler.get(pending, 'value', pending, options)
   );
   t.is(settled, 'settled');
   t.deepEqual(seen, [
@@ -248,7 +238,7 @@ test('missing operations follow promises and cache discovered handlers', async t
     harden({
       get(target) {
         t.is(target, resolution);
-        return makeEnvelope(42);
+        return makeResult(42);
       },
     }),
   );
@@ -258,7 +248,7 @@ test('missing operations follow promises and cache discovered handlers', async t
     resolveTarget = resolve;
   });
 
-  const resultP = resultOf(handler.get(pending, 'value', pending, options));
+  const resultP = (handler.get(pending, 'value', pending, options));
   resolveTarget(resolution);
   const result = await resultP;
   t.is(result, 42);
@@ -282,13 +272,13 @@ test('multi-hop forwarding shortens to the final target and ignores stale handle
   const finalHandler = harden({
     get(target) {
       t.is(target, finalTarget);
-      return makeEnvelope('final');
+      return makeResult('final');
     },
   });
   asyncHandlers.set(finalTarget, finalHandler);
 
-  const firstResultP = resultOf(
-    handler.get(first, 'value', first, options),
+  const firstResultP = (
+    handler.get(first, 'value', first, options)
   );
   resolveFirst(second);
   resolveSecond(finalTarget);
@@ -298,11 +288,11 @@ test('multi-hop forwarding shortens to the final target and ignores stale handle
   asyncHandlers.set(
     first,
     harden({
-      get: () => makeEnvelope('stale'),
+      get: () => makeResult('stale'),
     }),
   );
-  const shortenedResult = await resultOf(
-    handler.get(first, 'value', first, options),
+  const shortenedResult = await (
+    handler.get(first, 'value', first, options)
   );
   t.is(shortenedResult, 'final');
 });
@@ -316,8 +306,8 @@ test('promise following retargets matching receivers', async t => {
   };
   const target = Promise.resolve(resolution);
 
-  const result = await resultOf(
-    handler.invoke(target, target, 'method', [], options),
+  const result = await (
+    handler.invoke(target, target, 'method', [], options)
   );
   t.is(result, resolution);
 });
@@ -347,8 +337,8 @@ test('thenable inspection and forwarding occur in a future turn', async t => {
       return resolve => resolve({ value: 4 });
     },
   };
-  const resultP = resultOf(
-    makeAsyncHandler().get(thenable, 'value', thenable, options),
+  const resultP = (
+    makeAsyncHandler().get(thenable, 'value', thenable, options)
   );
   t.deepEqual(events, []);
   const result = await resultP;
@@ -375,7 +365,7 @@ test('Reflect.async preserves associated promise identity until dispatch', async
         t.is(receiver, pending);
         t.is(key, 'value');
         t.is(receivedOptions.result, resultP);
-        return makeEnvelope('pipelined');
+        return makeResult('pipelined');
       },
     }),
   );
