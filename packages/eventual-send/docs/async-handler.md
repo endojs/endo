@@ -284,6 +284,13 @@ const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
 const targets = new AsyncTargetFactory(partialHandler);
 ```
 
+`src/async-target.js` composes category-specific method records from
+`src/target/object.js`, `proxy.js`, `function.js`, `promise.js`, and
+`promise-step.js`. Their combined inferred type is the factory instance type.
+The constructor installs the records as non-enumerable prototype methods before
+hardening its public surface, preserving class-method property semantics while
+keeping each target mechanism isolated.
+
 Each factory instance hardens and retains the original
 `Partial<AsyncHandler>` object without copying it, so its identity remains the
 same. Each creation method makes a fresh target, records

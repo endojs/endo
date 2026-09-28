@@ -33,6 +33,8 @@ bower_components
 
 # Rust
 target
+!packages/eventual-send/src/target/
+!packages/eventual-send/src/target/*.js
 
 # Compiled binary addons (https://nodejs.org/api/addons.html)
 build/Release

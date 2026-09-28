@@ -37,6 +37,11 @@ test('makeAsyncTargetFactoryConstructor returns a hardened constructor', t => {
   t.true(Object.isFrozen(AsyncTargetFactory.prototype));
   t.true(Object.isFrozen(targets));
   t.true(Object.isFrozen(partialHandler));
+  t.deepEqual(Object.keys(AsyncTargetFactory.prototype), []);
+  t.throws(
+    () => Reflect.apply(AsyncTargetFactory, undefined, [partialHandler]),
+    { message: 'AsyncTargetFactory must be called with new' },
+  );
 });
 
 test('objectCreate registers fresh mutable targets without exposing handlers', async t => {
