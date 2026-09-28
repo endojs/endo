@@ -18,6 +18,7 @@
   "exports": {
     "./package.json": "./package.json",
     ".": "./src/no-shim.js",
+    "./async.js": "./async.js",
     "./shim.js": "./shim.js",
     "./utils.js": "./utils.js"
   },

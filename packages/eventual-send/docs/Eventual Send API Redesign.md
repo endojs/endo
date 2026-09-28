@@ -368,6 +368,8 @@ new HandledPromise((res, rej, resWP) => (proxy = resWP(hpHandler, proxyOpts)));
 # **AsyncTargetFactory (new)**
 
 ```ts
+import { makeAsyncKit } from '@endo/eventual-send/async.js';
+
 const { asyncReflect, asyncClient, AsyncTargetFactory } = makeAsyncKit();
 
 const evHandler = {

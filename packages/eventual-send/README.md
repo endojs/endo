@@ -39,6 +39,19 @@ This is how we mitigate, what we call, "eval twins".
 import { E } from '@endo/eventual-send';
 ```
 
+The layered async API is available as a standalone ponyfill kit:
+
+```javascript
+import { makeAsyncKit } from '@endo/eventual-send/async.js';
+
+const { asyncReflect, asyncClient, AsyncTargetFactory } = makeAsyncKit();
+```
+
+This entry point does not install or modify globals. It intentionally exports
+only `makeAsyncKit`; the lower-level makers remain internal so the returned
+client, reflect operations, and target factory always share one private handler
+table and forwarding capability.
+
 ## Hardening
 
 Eventual send uses `@endo/harden` to freeze values it shares. Outside an SES

@@ -748,10 +748,14 @@ Implementation:
     `AsyncTargetFactory.prototype.stepWithResolver()`, keeping handler-attached
     target creation within one factory.
 
-## Deferred Decisions
+## Public Entry Point
 
-Which makers and returned values become package exports remains a separate API
-decision. The ponyfills stay internal until that public surface is chosen.
+The package exports `makeAsyncKit` from
+`@endo/eventual-send/async.js`. The top-level thunk intentionally filters the
+public surface to that one maker and provides a physical legacy-resolution
+path. The lower-level makers remain internal so ordinary callers receive a
+coherent `asyncReflect`, `asyncClient`, and `AsyncTargetFactory` sharing one
+private handler table and forwarding capability.
 
 ## Implementation Status
 
