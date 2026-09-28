@@ -348,6 +348,7 @@ targets.objectCreate(prototype, properties);
 targets.newProxy(proxyTarget, proxyHandler);
 targets.proxyRevocable(proxyTarget, proxyHandler);
 targets.functionCreate(wrappedFunction);
+targets.stepWithResolver();
 targets.promiseWatch(resolution, watcher, ...context);
 ```
 
@@ -359,8 +360,11 @@ caller-provided function directly.
 
 `promiseResolve` always creates a fresh promise identity, equivalent to
 `new Promise(resolve => resolve(resolution))`, and associates that fresh promise
-with the factory's handler. `promiseWatch` mirrors the `Promise.watch` lifecycle
-surface:
+with the factory's handler. `stepWithResolver()` returns a hardened
+`{ step, resolver }` kit whose opaque step is registered with that handler.
+Its hardened `resolve` and `reject` methods settle at most once; resolving to a
+Promissory records a controlled forwarding edge when forwarding powers are
+available. `promiseWatch` mirrors the `Promise.watch` lifecycle surface:
 
 ```ts
 promiseWatch<T, C extends unknown[] = [], TR1 = Fulfilled<T>, TR2 = never>(
@@ -650,6 +654,9 @@ Tests:
 - a kit-composed step reports detectable forwarding before fulfillment;
 - settled steps shorten to their fulfillment for later async operations;
 - an `onForwarded` failure rejects the returned PromiseStep.
+- `stepWithResolver()` returns a registered opaque step and hardened resolver;
+- resolver settlement is idempotent and rejects self-resolution;
+- resolver-to-resolver chains report controlled multi-hop forwarding.
 
 Implementation:
 
@@ -661,7 +668,9 @@ Implementation:
 - retain forwarding powers in a source-internal `WeakMap` keyed by dispatching
   handler;
 - pass those powers to kit-composed target factories without returning the
-  handler from `makeAsyncKit`.
+  handler from `makeAsyncKit`;
+- implement resolver-backed steps in the shared settlement registry, with
+  first-settlement-wins semantics.
 
 ### Phase 10: composition and hardening
 
@@ -735,6 +744,10 @@ Implementation:
     segment without changing send mode, optional state, or handler-generated
     result identity.
 
+12. The ponyfill exposes the proposed `Promise.stepWithResolver()` operation as
+    `AsyncTargetFactory.prototype.stepWithResolver()`, keeping handler-attached
+    target creation within one factory.
+
 ## Deferred Decisions
 
 Which makers and returned values become package exports remains a separate API
@@ -744,5 +757,5 @@ decision. The ponyfills stay internal until that public surface is chosen.
 
 The implementation landed in test-driven groups for dispatch, target identity,
 object and proxy targets, function targets, promise targets, PromiseSteps,
-private forwarding integration, and final composition coverage. Each group
-preserves the package test and lint gates independently.
+resolver-backed steps, private forwarding integration, and final composition
+coverage. Each group preserves the package test and lint gates independently.

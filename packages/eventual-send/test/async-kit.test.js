@@ -163,3 +163,39 @@ test('kit promiseWatch observes PromiseStep forwarding and callback failure', as
 
   await t.throwsAsync(observeStep(targets, outer), { is: reason });
 });
+
+test('kit resolver steps expose controlled multi-hop forwarding', async t => {
+  const { asyncReflect, AsyncTargetFactory } = makeAsyncKit();
+  const calls = [];
+  const targets = new AsyncTargetFactory(
+    harden({
+      get(target) {
+        calls.push(target);
+        return Promise.resolve('pipelined');
+      },
+    }),
+  );
+  const first = targets.stepWithResolver();
+  const second = targets.stepWithResolver();
+  const forwarded = [];
+  const watched = targets.promiseWatch(first.step, {
+    onForwarded(next) {
+      forwarded.push(next);
+    },
+  });
+
+  const pipelined = await asyncReflect.get(first.step, 'value', first.step);
+  t.is(pipelined, 'pipelined');
+  t.deepEqual(calls, [first.step]);
+
+  const fulfillment = { value: 8 };
+  first.resolver.resolve(second.step);
+  second.resolver.resolve(fulfillment);
+
+  const watchedResult = await observeStep(targets, watched);
+  t.is(watchedResult, fulfillment);
+  t.deepEqual(forwarded, [second.step, fulfillment]);
+  const settled = await asyncReflect.get(first.step, 'value', first.step);
+  t.is(settled, 8);
+  t.deepEqual(calls, [first.step]);
+});

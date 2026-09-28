@@ -378,6 +378,47 @@ test('promiseWatch returns a registered opaque PromiseStep', async t => {
   t.is(result, 1);
 });
 
+test('stepWithResolver returns a registered step and hardened resolver', async t => {
+  const asyncHandlers = new WeakMap();
+  const partialHandler = harden({});
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+  const targets = new AsyncTargetFactory(partialHandler);
+  const kit = targets.stepWithResolver();
+  const { step, resolver } = kit;
+
+  t.true(Object.isFrozen(kit));
+  t.true(Object.isFrozen(resolver));
+  t.true(Object.isFrozen(resolver.resolve));
+  t.true(Object.isFrozen(resolver.reject));
+  t.is(Object.getPrototypeOf(step), null);
+  t.deepEqual(Reflect.ownKeys(step), []);
+  t.true(Object.isFrozen(step));
+  t.is(asyncHandlers.get(step), partialHandler);
+
+  t.is(resolver.resolve(4), undefined);
+  t.is(resolver.reject(Error('ignored')), undefined);
+  const result = await observeStep(targets, step);
+  t.is(result, 4);
+});
+
+test('stepWithResolver rejects once and rejects self-resolution', async t => {
+  const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(new WeakMap());
+  const targets = new AsyncTargetFactory(harden({}));
+  const reason = Error('rejected');
+  const rejected = targets.stepWithResolver();
+
+  t.is(rejected.resolver.reject(reason), undefined);
+  t.is(rejected.resolver.resolve(1), undefined);
+  await t.throwsAsync(observeStep(targets, rejected.step), { is: reason });
+
+  const selfResolved = targets.stepWithResolver();
+  selfResolved.resolver.resolve(selfResolved.step);
+  await t.throwsAsync(observeStep(targets, selfResolved.step), {
+    instanceOf: TypeError,
+    message: 'Cannot resolve a PromiseStep with itself',
+  });
+});
+
 test('promiseWatch delivers fulfillment later with context', async t => {
   const asyncHandlers = new WeakMap();
   const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);

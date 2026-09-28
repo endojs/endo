@@ -89,6 +89,53 @@ export const makePromiseStepTargetMethods = ({ register, forwarding }) => {
 
   return harden({
     /**
+     * @returns {{
+     *   step: object,
+     *   resolver: {
+     *     resolve: (value: unknown) => void,
+     *     reject: (reason: unknown) => void,
+     *   },
+     * }}
+     */
+    stepWithResolver() {
+      const step = register(this, harden(Object.create(null)));
+      /** @type {(outcome: PromiseStepOutcome) => void} */
+      let finish = () => {
+        throw Error('PromiseStep resolver was not initialized');
+      };
+      const outcome = new Promise(resolve => {
+        finish = resolve;
+      });
+      promiseStepToOutcome.set(step, outcome);
+      let settled = false;
+
+      /** @param {unknown} value */
+      const resolve = value => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (Object.is(value, step)) {
+          finish(rejected(TypeError('Cannot resolve a PromiseStep with itself')));
+          return;
+        }
+        forwarding?.recordForwarding(step, value);
+        settle(value).then(finish);
+      };
+
+      /** @param {unknown} reason */
+      const reject = reason => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        finish(rejected(reason));
+      };
+
+      return harden({ step, resolver: { resolve, reject } });
+    },
+
+    /**
      * @param {unknown} [value]
      * @param {PromissoryWatcher} [watcher]
      * @param {...unknown} context

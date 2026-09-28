@@ -398,6 +398,9 @@ const func = asyncTargetFactory.functionCreate(wrappedFunction);
 
 // …or to a fresh PromiseStep (next section)
 const promiseStep = asyncTargetFactory.promiseWatch(resolution, watcher, ...context);
+
+// …or to a fresh pending PromiseStep and its resolver
+const { step, resolver } = asyncTargetFactory.stepWithResolver();
 ```
 
 # **\#0 \- Promise.watch**
@@ -438,6 +441,10 @@ interface PromiseConstructor { // Static methods added to globalThis.Promise
   ): PromiseStep<Fulfilled<TR1> | Fulfilled<TR2>>;
 };
 ```
+
+The ponyfill does not mutate `Promise`. It places both creators on an
+`AsyncTargetFactory` instance as `stepWithResolver()` and `promiseWatch()` so
+the fresh PromiseSteps receive that factory's async handler association.
 
 The `AsyncTargetFactory` ponyfill implements `promiseWatch` with opaque,
 non-thenable steps and a factory-local settlement registry. This supports the
