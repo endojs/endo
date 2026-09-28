@@ -388,9 +388,10 @@ copied `prototype` descriptor may still reference the caller-owned prototype.
 
 ## Test-Driven Cycle
 
-Phases 1 through 5 are implemented and covered by
+Phases 1 through 6 are implemented and covered by
 `test/async-handler.test.js`, `test/async-reflect.test.js`, and
-`test/async-client.test.js`. Phase 6 is the next implementation boundary.
+`test/async-client.test.js`, with target construction covered by
+`test/async-target.test.js`. Phase 7 is the next implementation boundary.
 
 Create `test/async-handler.test.js` for handler dispatch and
 `test/async-target.test.js` for target construction. Keep the existing
