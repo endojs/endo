@@ -52,7 +52,7 @@ the matching `Reflect` method.
 `makeAsyncReflect` uses a fresh dispatching handler by default:
 
 ```js
-const reflectAsync = makeAsyncReflect(
+const asyncReflect = makeAsyncReflect(
   Promise,
   makeAsyncHandler(),
 );
@@ -64,10 +64,23 @@ construct them around one table:
 ```js
 const asyncHandlers = new WeakMap();
 const handler = makeAsyncHandler(asyncHandlers);
-const reflectAsync = makeAsyncReflect(Promise, handler);
+const asyncReflect = makeAsyncReflect(Promise, handler);
 const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
 const targets = new AsyncTargetFactory(partialHandler);
 ```
+
+The preferred composition helper keeps both shared implementation details
+private:
+
+```js
+const { asyncReflect, asyncClient, AsyncTargetFactory } = makeAsyncKit();
+```
+
+`makeAsyncKit` is a pure wrapper around the existing makers. It creates one
+private handler table, constructs one dispatching handler over that table, and
+passes the handler or table only to the makers that require them. Its hardened
+result contains exactly `asyncReflect`, `asyncClient`, and
+`AsyncTargetFactory`; neither the handler nor its table is exposed.
 
 The ponyfills do not mutate `Reflect`, `Proxy`, or `Promise`. A caller may
 install the resulting values as `Reflect.async`, `Proxy.async`, and
@@ -266,6 +279,26 @@ Supplying an explicit handler remains supported so separately constructed
 components can share one table. `makeAsyncReflect` has no direct dependency on
 the table: its default handler closes over a private table, while a caller that
 needs composition passes a handler constructed with the shared table.
+
+### Composition kit
+
+Add `src/async-kit.js` as the convenient composition boundary:
+
+```js
+export const makeAsyncKit = (PromiseCtor = Promise) => {
+  const asyncHandlers = new WeakMap();
+  const handler = makeAsyncHandler(asyncHandlers);
+  const asyncReflect = makeAsyncReflect(PromiseCtor, handler);
+  const asyncClient = makeAsyncClient(PromiseCtor, asyncReflect);
+  const AsyncTargetFactory =
+    makeAsyncTargetFactoryConstructor(asyncHandlers);
+  return harden({ asyncReflect, asyncClient, AsyncTargetFactory });
+};
+```
+
+The kit adds no behavior of its own. It only supplies a coherent set of
+ponyfills that share dispatch state, while retaining the lower-level makers for
+tests and specialized composition.
 
 ### Async target factory
 
@@ -622,7 +655,10 @@ Implementation:
 
 Tests:
 
-- one shared handler map composes `makeAsyncHandler`, `makeAsyncReflect`,
+- `makeAsyncKit()` returns exactly `asyncReflect`, `asyncClient`, and
+  `AsyncTargetFactory`;
+- the returned record and all three public components are hardened;
+- one hidden handler map composes `makeAsyncHandler`, `makeAsyncReflect`,
   `makeAsyncClient`, and `makeAsyncTargetFactoryConstructor`;
 - independently constructed maps do not leak associations across ponyfills;
 - independently constructed dispatching handlers do not share forwarding
@@ -634,7 +670,9 @@ Tests:
 
 Implementation:
 
-- add a test-only composition fixture around one `WeakMap`;
+- add `makeAsyncKit` as a pure composition wrapper around one private
+  `WeakMap` and handler;
+- do not return the handler or table from the kit;
 - harden public makers and returned API surfaces;
 - leave target mutability governed by eventual options and operation semantics;
 - keep installation caller-owned.
