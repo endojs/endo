@@ -16,7 +16,7 @@ export const makeAsyncKit = (PromiseCtor = Promise) => {
   const asyncReflect = makeAsyncReflect(PromiseCtor, handler);
   const asyncClient = makeAsyncClient(PromiseCtor, asyncReflect);
   const AsyncTargetFactory =
-    makeAsyncTargetFactoryConstructor(asyncHandlers);
+    makeAsyncTargetFactoryConstructor(asyncHandlers, handler);
 
   return harden({ asyncReflect, asyncClient, AsyncTargetFactory });
 };

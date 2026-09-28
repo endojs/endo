@@ -3,6 +3,7 @@
 import harden from '@endo/harden';
 
 import { makeFunctionTargetMethods } from './target/function.js';
+import { getAsyncHandlerForwardingPowers } from './async-handler.js';
 import { makeObjectTargetMethods } from './target/object.js';
 import { makePromiseStepTargetMethods } from './target/promise-step.js';
 import { makePromiseTargetMethods } from './target/promise.js';
@@ -12,8 +13,12 @@ import { makeProxyTargetMethods } from './target/proxy.js';
 
 /**
  * @param {WeakMap<object, Partial<AsyncHandler>>} asyncHandlers
+ * @param {AsyncHandler} [dispatchHandler]
  */
-export const makeAsyncTargetFactoryConstructor = asyncHandlers => {
+export const makeAsyncTargetFactoryConstructor = (
+  asyncHandlers,
+  dispatchHandler = undefined,
+) => {
   /** @type {WeakMap<object, Partial<AsyncHandler>>} */
   const instanceToHandler = new WeakMap();
 
@@ -34,7 +39,11 @@ export const makeAsyncTargetFactoryConstructor = asyncHandlers => {
 
   /** @param {object} target */
   const unregister = target => asyncHandlers.delete(target);
-  const powers = harden({ register, unregister });
+  const forwarding =
+    dispatchHandler === undefined
+      ? undefined
+      : getAsyncHandlerForwardingPowers(dispatchHandler);
+  const powers = harden({ register, unregister, forwarding });
   const methods = harden({
     ...makePromiseTargetMethods(powers),
     ...makePromiseStepTargetMethods(powers),

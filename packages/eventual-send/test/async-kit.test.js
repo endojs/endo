@@ -6,6 +6,23 @@ import { makeAsyncKit } from '../src/async-kit.js';
 const makeEnvelope = value =>
   harden(Promise.resolve(harden({ result: harden(Promise.resolve(value)) })));
 
+const waitForImmediate = () =>
+  new Promise(resolve => {
+    setImmediate(resolve);
+  });
+
+/**
+ * @param {InstanceType<ReturnType<typeof makeAsyncKit>['AsyncTargetFactory']>} targets
+ * @param {object} step
+ */
+const observeStep = (targets, step) =>
+  new Promise((resolve, reject) => {
+    targets.promiseWatch(step, {
+      onFulfilled: resolve,
+      onRejected: reject,
+    });
+  });
+
 test('makeAsyncKit returns only the hardened public composition', t => {
   const kit = makeAsyncKit();
 
@@ -61,4 +78,88 @@ test('makeAsyncKit does not install proposed globals', t => {
   t.false(Object.hasOwn(Reflect, 'async'));
   t.false(Object.hasOwn(Proxy, 'async'));
   t.false(Object.hasOwn(globalThis, 'AsyncTargetFactory'));
+});
+
+test('kit PromiseSteps shorten from their handler to their fulfillment', async t => {
+  const { asyncReflect, AsyncTargetFactory } = makeAsyncKit();
+  const calls = [];
+  const targets = new AsyncTargetFactory(
+    harden({
+      get(target) {
+        calls.push(target);
+        return makeEnvelope('pipelined');
+      },
+    }),
+  );
+  /** @type {(value: unknown) => void} */
+  let resolveSource = () => t.fail('resolveSource was not initialized');
+  const source = new Promise(resolve => {
+    resolveSource = resolve;
+  });
+  const step = targets.promiseWatch(source);
+
+  const pipelined = await asyncReflect.get(step, 'value', step);
+  t.is(pipelined, 'pipelined');
+  t.deepEqual(calls, [step]);
+
+  const fulfillment = { value: 'settled' };
+  resolveSource(fulfillment);
+  await waitForImmediate();
+
+  const settled = await asyncReflect.get(step, 'value', step);
+  t.is(settled, 'settled');
+  t.deepEqual(calls, [step]);
+});
+
+test('kit promiseWatch reports controlled forwarding before fulfillment', async t => {
+  const { AsyncTargetFactory } = makeAsyncKit();
+  const targets = new AsyncTargetFactory(harden({}));
+  const events = [];
+  /** @type {(value: unknown) => void} */
+  let resolveSource = () => t.fail('resolveSource was not initialized');
+  const source = new Promise(resolve => {
+    resolveSource = resolve;
+  });
+  const step = targets.promiseWatch(
+    source,
+    {
+      onForwarded(next, label) {
+        events.push(['forwarded', next, label]);
+      },
+      onFulfilled(value, label) {
+        events.push(['fulfilled', value, label]);
+        return value;
+      },
+    },
+    'context',
+  );
+  const fulfillment = harden({ value: 3 });
+
+  t.deepEqual(events, []);
+  resolveSource(fulfillment);
+  const result = await observeStep(targets, step);
+
+  t.is(result, fulfillment);
+  t.deepEqual(events, [
+    ['forwarded', fulfillment, 'context'],
+    ['fulfilled', fulfillment, 'context'],
+  ]);
+});
+
+test('kit promiseWatch observes PromiseStep forwarding and callback failure', async t => {
+  const { AsyncTargetFactory } = makeAsyncKit();
+  const targets = new AsyncTargetFactory(harden({}));
+  const reason = Error('forwarding callback failed');
+  const inner = targets.promiseWatch(4);
+  const outer = targets.promiseWatch(inner, {
+    onForwarded(next) {
+      t.is(next, 4);
+      throw reason;
+    },
+    onFulfilled() {
+      t.fail('onFulfilled must not run after onForwarded fails');
+    },
+  });
+
+  await t.throwsAsync(observeStep(targets, outer), { is: reason });
 });

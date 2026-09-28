@@ -24,9 +24,10 @@ const isObject = value =>
 /**
  * @param {{
  *   register: <T extends object>(factory: object, target: T) => T,
+ *   forwarding?: import('../async-handler.js').AsyncHandlerForwardingPowers,
  * }} powers
  */
-export const makePromiseStepTargetMethods = ({ register }) => {
+export const makePromiseStepTargetMethods = ({ register, forwarding }) => {
   /** @type {WeakMap<object, Promise<PromiseStepOutcome>>} */
   const promiseStepToOutcome = new WeakMap();
 
@@ -61,28 +62,60 @@ export const makePromiseStepTargetMethods = ({ register }) => {
     promiseWatch(value, watcher, ...context) {
       const step = register(this, harden(Object.create(null)));
       const contextArgs = Object.freeze([...context]);
+      /** @type {Promise<PromiseStepOutcome>} */
+      let forwardingCallbacks = Promise.resolve(fulfilled(undefined));
+      const onForwarded = watcher?.onForwarded;
+      const unsubscribe =
+        forwarding === undefined || onForwarded == null
+          ? undefined
+          : forwarding.subscribeForwarding(value, next => {
+              forwardingCallbacks = forwardingCallbacks.then(previous => {
+                if (previous.status === 'rejected') {
+                  return previous;
+                }
+                return Promise.resolve()
+                  .then(() =>
+                    Reflect.apply(onForwarded, watcher, [
+                      next,
+                      ...contextArgs,
+                    ]),
+                  )
+                  .then(
+                    () => fulfilled(undefined),
+                    reason => rejected(reason),
+                  );
+              });
+            });
       const transformed = settle(value).then(outcome => {
-        const callback =
-          outcome.status === 'fulfilled'
-            ? watcher?.onFulfilled
-            : watcher?.onRejected;
-        if (callback == null) {
-          return outcome;
-        }
-        const input =
-          outcome.status === 'fulfilled' ? outcome.value : outcome.reason;
-        return settle(Reflect.apply(callback, watcher, [input, ...contextArgs]));
+        unsubscribe?.();
+        return forwardingCallbacks.then(forwardingOutcome => {
+          if (forwardingOutcome.status === 'rejected') {
+            throw forwardingOutcome.reason;
+          }
+          const callback =
+            outcome.status === 'fulfilled'
+              ? watcher?.onFulfilled
+              : watcher?.onRejected;
+          if (callback == null) {
+            return outcome;
+          }
+          const input =
+            outcome.status === 'fulfilled' ? outcome.value : outcome.reason;
+          return settle(
+            Reflect.apply(callback, watcher, [input, ...contextArgs]),
+          );
+        });
       });
       const outcome = transformed.then(
-        result => result,
+        result => {
+          if (result.status === 'fulfilled') {
+            forwarding?.recordForwarding(step, result.value);
+          }
+          return result;
+        },
         reason => rejected(reason),
       );
       promiseStepToOutcome.set(step, outcome);
-
-      // TODO(mfig): Share PromiseStep forwarding with makeAsyncHandler so
-      // settled steps participate in shorten(), and report those controlled
-      // edges through watcher.onForwarded. This factory-local registry only
-      // provides settlement observation and chaining for now.
       return step;
     },
   });

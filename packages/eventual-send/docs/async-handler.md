@@ -21,9 +21,10 @@ identity-based partial-handler dispatch, and promise forwarding based on the
 hand-written, well-tested `shorten` model in `src/handled-promise.js`.
 `Reflect.async` and `Proxy.async` preserve target identity through dispatch.
 The target factory now creates objects, proxies, functions, promises, and
-factory-local `PromiseStep` identities. The `PromissoryWatcher` contract in the
-API redesign supplies their settlement-observer surface. Sharing controlled
-step forwarding with async dispatch remains deferred.
+`PromiseStep` identities. The `PromissoryWatcher` contract in the API redesign
+supplies their settlement-observer surface. When composed through
+`makeAsyncKit`, PromiseSteps share a private forwarding capability with async
+dispatch without exposing the handler or its forwarding forest.
 
 ## Target API
 
@@ -65,7 +66,10 @@ construct them around one table:
 const asyncHandlers = new WeakMap();
 const handler = makeAsyncHandler(asyncHandlers);
 const asyncReflect = makeAsyncReflect(Promise, handler);
-const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(
+  asyncHandlers,
+  handler,
+);
 const targets = new AsyncTargetFactory(partialHandler);
 ```
 
@@ -291,7 +295,7 @@ export const makeAsyncKit = (PromiseCtor = Promise) => {
   const asyncReflect = makeAsyncReflect(PromiseCtor, handler);
   const asyncClient = makeAsyncClient(PromiseCtor, asyncReflect);
   const AsyncTargetFactory =
-    makeAsyncTargetFactoryConstructor(asyncHandlers);
+    makeAsyncTargetFactoryConstructor(asyncHandlers, handler);
   return harden({ asyncReflect, asyncClient, AsyncTargetFactory });
 };
 ```
@@ -307,10 +311,14 @@ Add `src/async-target.js` with a constructor maker bound to a handler table:
 ```ts
 makeAsyncTargetFactoryConstructor(
   asyncHandlers: WeakMap<object, Partial<AsyncHandler>>,
+  handler?: AsyncHandler,
 ): typeof AsyncTargetFactory
 ```
 
-The maker returns the `AsyncTargetFactory` constructor:
+The maker returns the `AsyncTargetFactory` constructor. Passing the dispatching
+handler connects controlled PromiseStep forwarding to that handler's private
+forwarding forest; omitting it preserves standalone factory-local settlement
+behavior.
 
 ```js
 const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
@@ -361,13 +369,13 @@ promiseWatch<T, C extends unknown[] = [], TR1 = Fulfilled<T>, TR2 = never>(
 ```
 
 It calls `onFulfilled` or `onRejected` once at settlement. A non-Promissory only
-invokes `onFulfilled`. The initial implementation stores settlement as outcome
-data in a factory-local `WeakMap`, allowing later watches and callback results
-to adopt local non-thenable steps without creating an unobserved rejecting
-promise. It does not yet call `onForwarded`: sharing controlled forwarding with
-the dispatching handler requires an additional private capability beyond the
-shared handler table. Native promises also do not expose general forwarding
-detection.
+invokes `onFulfilled`. The implementation stores settlement as outcome data in
+a factory-local `WeakMap`, allowing later watches and callback results to adopt
+local non-thenable steps without creating an unobserved rejecting promise. When
+the factory receives its dispatching handler, a source-internal capability
+records settled PromiseStep edges in that handler's forwarding forest and
+delivers detectable edges to `onForwarded` before settlement callbacks. Native
+promises still do not expose every intermediate forwarding edge.
 
 ### Transparent function targets
 
@@ -435,8 +443,7 @@ Phases 1 through 10 are implemented and covered by
 `test/async-handler.test.js`, `test/async-reflect.test.js`, and
 `test/async-client.test.js`, with target construction covered by
 `test/async-target.test.js` and full composition covered by
-`test/async-composition.test.js`. The factory-local PromiseStep forwarding TODO
-is the remaining deferred capability described by this plan.
+`test/async-composition.test.js` and `test/async-kit.test.js`.
 
 Create `test/async-handler.test.js` for handler dispatch and
 `test/async-target.test.js` for target construction. Keep the existing
@@ -638,8 +645,9 @@ Tests:
 - a non-Promissory invokes only `onFulfilled`;
 - the returned step adopts the selected settlement callback's result;
 - a fresh watched target carries the factory's handler association;
-- no forwarding event is invented before the factory and dispatching handler
-  share a private forwarding capability.
+- a kit-composed step reports detectable forwarding before fulfillment;
+- settled steps shorten to their fulfillment for later async operations;
+- an `onForwarded` failure rejects the returned PromiseStep.
 
 Implementation:
 
@@ -648,8 +656,10 @@ Implementation:
 - keep step settlement in a factory-local `WeakMap` of always-fulfilled outcome
   promises so rejection remains observable without becoming unhandled;
 - adopt callback results that are native Promissories or local PromiseSteps;
-- leave a `TODO(mfig)` at the boundary where a future private capability will
-  connect controlled forwarding to `shorten` and `onForwarded`.
+- retain forwarding powers in a source-internal `WeakMap` keyed by dispatching
+  handler;
+- pass those powers to kit-composed target factories without returning the
+  handler from `makeAsyncKit`.
 
 ### Phase 10: composition and hardening
 
@@ -679,9 +689,10 @@ Implementation:
 
 ## Resolved Design Choices
 
-1. `makeAsyncTargetFactoryConstructor(asyncHandlers)` returns the
+1. `makeAsyncTargetFactoryConstructor(asyncHandlers, handler?)` returns the
    `AsyncTargetFactory` constructor. Each instance accepts and hardens one
-   partial handler while retaining that handler's identity.
+   partial handler while retaining that handler's identity. The optional
+   dispatching handler supplies private forwarding powers.
 
 2. A missing operation follows promises before falling back locally. When an
    unassociated promise resolves to an associated target, its handler is cached
@@ -702,10 +713,10 @@ Implementation:
 6. `promiseResolve` always creates a fresh promise identity and associates the
    factory's handler with it.
 
-7. `promiseWatch` initially provides factory-local settlement observation. Its
-   watcher callbacks, context arguments, and result types follow the
-   `PromissoryWatcher` contract from the redesign. Controlled forwarding and
-   `onForwarded` remain a documented implementation TODO.
+7. `promiseWatch` always provides factory-local settlement observation. In a
+   kit-composed factory it additionally records controlled step settlement in
+   the dispatching handler's forwarding forest and invokes `onForwarded` for
+   detectable edges.
 
 8. Proxy revocation removes the association and revokes synchronously.
 
@@ -730,6 +741,6 @@ decision. The ponyfills stay internal until that public surface is chosen.
 ## Implementation Status
 
 The implementation landed in test-driven groups for dispatch, target identity,
-object and proxy targets, function targets, promise targets, factory-local
-PromiseSteps, and final composition coverage. Each group preserves the package
-test and lint gates independently.
+object and proxy targets, function targets, promise targets, PromiseSteps,
+private forwarding integration, and final composition coverage. Each group
+preserves the package test and lint gates independently.

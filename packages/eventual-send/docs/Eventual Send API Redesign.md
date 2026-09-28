@@ -313,9 +313,9 @@ shortens to the most-resolved known identity before selecting a handler or
 local fallback. A pending associated promise can still receive pipelined
 operations through its handler; settlement observation records its edge so
 later operations dispatch against the resolution. `makeAsyncReflect` delegates
-to `makeAsyncHandler()` by default,
-while callers that need an `AsyncTargetFactory` share its handler table with an
-explicitly constructed handler. `Proxy.async` preserves original target
+to `makeAsyncHandler()` by default, while callers that need an
+`AsyncTargetFactory` can use `makeAsyncKit()` to share its private handler table
+and forwarding capability. `Proxy.async` preserves original target
 identity through that reflect boundary while retaining its lazy one-property
 cache and call-receiver checks. For pipelined send-only operations, the client
 retains the inner completion promise to supply the next operation, but exposes
@@ -330,10 +330,11 @@ The new `AsyncTargetFactory` encapsulates an async handler, and its methods
 create various kinds of fresh objects with that handler attached. The handler
 attachment is only used by async operations; no user code can directly inspect
 the handler when provided one of the created objects. The ponyfill obtains the
-constructor from `makeAsyncTargetFactoryConstructor(asyncHandlers)` so it can
-share the same association table as `makeAsyncHandler(asyncHandlers)`. A future
-global installation may expose the resulting constructor directly as
-`AsyncTargetFactory`.
+constructor from `makeAsyncTargetFactoryConstructor(asyncHandlers, handler)` so
+it can share the same association table and private forwarding capability as
+`makeAsyncHandler(asyncHandlers)`. `makeAsyncKit()` performs that composition
+without exposing either implementation detail. A future global installation
+may expose the resulting constructor directly as `AsyncTargetFactory`.
 
 *Attach async handlers to fresh objects*
 
@@ -359,11 +360,7 @@ new HandledPromise((res, rej, resWP) => (proxy = resWP(hpHandler, proxyOpts)));
 # **AsyncTargetFactory (new)**
 
 ```ts
-const asyncHandlers = new WeakMap();
-const dispatchingHandler = makeAsyncHandler(asyncHandlers);
-const pReflect = makeAsyncReflect(Promise, dispatchingHandler);
-const E = makeAsyncClient(Promise, pReflect);
-const AsyncTargetFactory = makeAsyncTargetFactoryConstructor(asyncHandlers);
+const { asyncReflect, asyncClient, AsyncTargetFactory } = makeAsyncKit();
 
 const evHandler = {
   invoke(target, thisArg, propertyKey, args, options) { … },
@@ -434,12 +431,13 @@ interface PromiseConstructor { // Static methods added to globalThis.Promise
 };
 ```
 
-The initial `AsyncTargetFactory` ponyfill implements `promiseWatch` with opaque,
+The `AsyncTargetFactory` ponyfill implements `promiseWatch` with opaque,
 non-thenable steps and a factory-local settlement registry. This supports the
-settlement callbacks, context arguments, and adoption of callback results. It
-does not yet emit `onForwarded`; doing so coherently requires a private
-forwarding capability shared with the dispatching async handler so that the same
-edges also participate in operation shortening.
+settlement callbacks, context arguments, and adoption of callback results.
+When composed through `makeAsyncKit`, it also uses a private capability shared
+with the dispatching async handler: detectable forwarding invokes
+`onForwarded`, and settled PromiseSteps participate in operation shortening.
+Native promises may still hide intermediate forwarding edges.
 
 # **Promise.watch (types)**
 

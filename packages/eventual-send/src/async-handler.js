@@ -159,6 +159,25 @@ const localOperations = harden({
 
 /** @typedef {typeof localOperations} AsyncHandler */
 
+/**
+ * @typedef {object} AsyncHandlerForwardingPowers
+ * @property {(target: unknown) => unknown} shorten
+ * @property {(target: unknown, resolution: unknown) => unknown} recordForwarding
+ * @property {(target: unknown, onForwarded: (next: unknown) => void) => () => void} subscribeForwarding
+ */
+
+/** @type {WeakMap<AsyncHandler, AsyncHandlerForwardingPowers>} */
+const handlerToForwardingPowers = new WeakMap();
+
+/**
+ * @param {AsyncHandler} handler
+ * @returns {AsyncHandlerForwardingPowers | undefined}
+ */
+export const getAsyncHandlerForwardingPowers = handler =>
+  handlerToForwardingPowers.get(handler);
+
+harden(getAsyncHandlerForwardingPowers);
+
 /** @param {unknown} value */
 const isObject = value =>
   (typeof value === 'object' && value !== null) || typeof value === 'function';
@@ -171,6 +190,13 @@ export const makeAsyncHandler = (asyncHandlers = new WeakMap()) => {
   /** @type {WeakMap<object, unknown>} */
   const forwardedTargetToTarget = new WeakMap();
   const observedTargets = new WeakSet();
+  /**
+   * @type {WeakMap<object, Set<{
+   *   current: object | undefined,
+   *   onForwarded: (next: unknown) => void,
+   * }>>}
+   */
+  const forwardingSubscriptions = new WeakMap();
 
   /** @param {unknown} target */
   const shorten = target => {
@@ -198,6 +224,24 @@ export const makeAsyncHandler = (asyncHandlers = new WeakMap()) => {
     const destination = shorten(resolution);
     if (isObject(source) && !Object.is(source, destination)) {
       forwardedTargetToTarget.set(source, destination);
+      const subscriptions = forwardingSubscriptions.get(source);
+      if (subscriptions !== undefined) {
+        forwardingSubscriptions.delete(source);
+        for (const subscription of subscriptions) {
+          subscription.current = undefined;
+          if (isObject(destination)) {
+            const destinationSubscriptions =
+              forwardingSubscriptions.get(destination) ?? new Set();
+            destinationSubscriptions.add(subscription);
+            forwardingSubscriptions.set(
+              destination,
+              destinationSubscriptions,
+            );
+            subscription.current = destination;
+          }
+          subscription.onForwarded(destination);
+        }
+      }
     }
     return shorten(target);
   };
@@ -212,6 +256,35 @@ export const makeAsyncHandler = (asyncHandlers = new WeakMap()) => {
       resolution => recordForwarding(target, resolution),
       () => undefined,
     );
+  };
+
+  /**
+   * @param {unknown} target
+   * @param {(next: unknown) => void} onForwarded
+   */
+  const subscribeForwarding = (target, onForwarded) => {
+    /** @type {{ current: object | undefined, onForwarded: (next: unknown) => void }} */
+    const subscription = { current: undefined, onForwarded };
+    const current = shorten(target);
+    if (isObject(current)) {
+      const subscriptions =
+        forwardingSubscriptions.get(current) ?? new Set();
+      subscriptions.add(subscription);
+      forwardingSubscriptions.set(current, subscriptions);
+      subscription.current = current;
+      observe(current);
+    }
+    if (!Object.is(current, target)) {
+      Promise.resolve().then(() => onForwarded(current));
+    }
+    return harden(() => {
+      if (subscription.current !== undefined) {
+        forwardingSubscriptions
+          .get(subscription.current)
+          ?.delete(subscription);
+        subscription.current = undefined;
+      }
+    });
   };
 
   /**
@@ -292,7 +365,7 @@ export const makeAsyncHandler = (asyncHandlers = new WeakMap()) => {
     return harden(operationP);
   };
 
-  return harden({
+  const handler = harden({
     get: (...args) => dispatch('get', args),
     has: (...args) => dispatch('has', args),
     ownKeys: (...args) => dispatch('ownKeys', args),
@@ -303,6 +376,11 @@ export const makeAsyncHandler = (asyncHandlers = new WeakMap()) => {
     deleteProperty: (...args) => dispatch('deleteProperty', args),
     optional: (...args) => dispatch('optional', args),
   });
+  handlerToForwardingPowers.set(
+    handler,
+    harden({ shorten, recordForwarding, subscribeForwarding }),
+  );
+  return handler;
 };
 
 harden(makeAsyncHandler);
