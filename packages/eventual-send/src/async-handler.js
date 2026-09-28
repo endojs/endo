@@ -27,7 +27,7 @@ const queue = (operation, options) => {
   return harden(Promise.resolve(harden({ result })));
 };
 
-export const localAsyncHandler = harden({
+const localOperations = harden({
   /**
    * @param {unknown} target
    * @param {PropertyKey} key
@@ -157,4 +157,49 @@ export const localAsyncHandler = harden({
   },
 });
 
-/** @typedef {typeof localAsyncHandler} AsyncHandler */
+/** @typedef {typeof localOperations} AsyncHandler */
+
+/** @param {unknown} value */
+const isObject = value =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function';
+
+/**
+ * @param {WeakMap<object, Partial<AsyncHandler>>} [asyncHandlers]
+ * @returns {AsyncHandler}
+ */
+export const makeAsyncHandler = (asyncHandlers = new WeakMap()) => {
+  /**
+   * @param {keyof AsyncHandler} operation
+   * @param {unknown[]} args
+   */
+  const dispatch = (operation, args) =>
+    harden(
+      Promise.resolve().then(() => {
+        const target = args[0];
+        const customHandler = isObject(target)
+          ? asyncHandlers.get(target)
+          : undefined;
+        const custom = customHandler?.[operation];
+        if (custom == null) {
+          return Reflect.apply(localOperations[operation], localOperations, args);
+        }
+        return Reflect.apply(custom, customHandler, args);
+      }),
+    );
+
+  return harden({
+    get: (...args) => dispatch('get', args),
+    has: (...args) => dispatch('has', args),
+    ownKeys: (...args) => dispatch('ownKeys', args),
+    apply: (...args) => dispatch('apply', args),
+    invoke: (...args) => dispatch('invoke', args),
+    construct: (...args) => dispatch('construct', args),
+    set: (...args) => dispatch('set', args),
+    deleteProperty: (...args) => dispatch('deleteProperty', args),
+    optional: (...args) => dispatch('optional', args),
+  });
+};
+
+harden(makeAsyncHandler);
+
+export const localAsyncHandler = makeAsyncHandler();

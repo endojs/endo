@@ -1,7 +1,7 @@
 // @ts-check
 
 import harden from '@endo/harden';
-import { localAsyncHandler } from './async-handler.js';
+import { makeAsyncHandler } from './async-handler.js';
 
 /** @import { AsyncHandler, HandlerOptions } from './async-handler.js' */
 
@@ -43,7 +43,7 @@ export const whenCompleted = result =>
  */
 export const makeAsyncReflect = (
   PromiseCtor = Promise,
-  handler = localAsyncHandler,
+  handler = makeAsyncHandler(),
 ) => {
   /** @param {unknown} target */
   const later = target => PromiseCtor.resolve().then(() => target);
