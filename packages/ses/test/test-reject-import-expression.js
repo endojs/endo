@@ -149,3 +149,114 @@ test('allow import method invocation', t => {
   const code = 'importer.import()';
   c.evaluate(code);
 });
+
+test('allow import member access for source phase (not rejected)', t => {
+  t.plan(2);
+
+  const foo = { import: Object.assign(() => {}, { source: () => {} }) };
+  const c = new Compartment({ foo });
+
+  t.notThrows(() => c.evaluate("foo.import('x')"), 'foo.import(x)');
+  t.notThrows(
+    () => c.evaluate("foo.import.source('x')"),
+    'foo.import.source(x)',
+  );
+});
+
+test('reject import.source and import.defer expressions', t => {
+  t.plan(4);
+
+  // Node versions that do not yet implement source-phase imports natively
+  // would otherwise reject `import.source(...)` with their own parser
+  // SyntaxError, masking whether SES's own pre-parse rejection fired. Match
+  // on SES's SES_IMPORT_REJECTED message (as in the 'with error messages'
+  // test above) so this test only passes when rejectImportExpressions
+  // itself, not the host parser, is what rejected the source.
+  const rejectedBySes = { message: /Possible import expression rejected/ };
+
+  const c = new Compartment();
+
+  function wrap(s) {
+    return `
+      function name() {
+        ${s};
+        return a;
+      }`;
+  }
+
+  const source = "const a = import.source('./module.wasm')";
+  const sourceWhitespace = "const a = import . source('./module.wasm')";
+  const sourceComment = "const a = import/*hah*/.source('./module.wasm')";
+  const defer = "const a = import.defer('./module.js')";
+
+  t.throws(() => c.evaluate(wrap(source)), rejectedBySes, 'import.source');
+  t.throws(
+    () => c.evaluate(wrap(sourceWhitespace)),
+    rejectedBySes,
+    'import . source',
+  );
+  t.throws(
+    () => c.evaluate(wrap(sourceComment)),
+    rejectedBySes,
+    'import/*comment*/.source',
+  );
+  t.throws(() => c.evaluate(wrap(defer)), rejectedBySes, 'import.defer');
+});
+
+test('reject import property access, called or not', t => {
+  t.plan(7);
+
+  // As above, match on SES's own message so the test only passes when
+  // rejectImportExpressions, not the host parser, is what rejected the
+  // source. `import.meta` in particular is also independently rejected by
+  // the host outside of module code, and any other `import.<name>` bare
+  // property access is a syntax error to the host, so without this
+  // disambiguation these cases would pass for the wrong reason.
+  const rejectedBySes = { message: /Possible import expression rejected/ };
+
+  const c = new Compartment();
+
+  function wrap(s) {
+    return `
+      function name() {
+        ${s};
+        return a;
+      }`;
+  }
+
+  const meta = 'const a = import.meta';
+  const metaUrl = 'const a = import.meta.url';
+  const metaWhitespace = 'const a = import . meta';
+  const metaBlockComment = 'const a = import/*hah*/.meta';
+  const metaLineComment = 'const a = import //hah\n.meta';
+  const metaNewline = 'const a = import\n.meta';
+  const anyProperty = 'const a = import.anyPropertyAtAll';
+
+  t.throws(() => c.evaluate(wrap(meta)), rejectedBySes, 'import.meta');
+  t.throws(() => c.evaluate(wrap(metaUrl)), rejectedBySes, 'import.meta.url');
+  t.throws(
+    () => c.evaluate(wrap(metaWhitespace)),
+    rejectedBySes,
+    'import . meta',
+  );
+  t.throws(
+    () => c.evaluate(wrap(metaBlockComment)),
+    rejectedBySes,
+    'import/*comment*/.meta',
+  );
+  t.throws(
+    () => c.evaluate(wrap(metaLineComment)),
+    rejectedBySes,
+    'import //comment\\n.meta',
+  );
+  t.throws(
+    () => c.evaluate(wrap(metaNewline)),
+    rejectedBySes,
+    'import\\n.meta',
+  );
+  t.throws(
+    () => c.evaluate(wrap(anyProperty)),
+    rejectedBySes,
+    'import.anyPropertyAtAll',
+  );
+});
