@@ -109,7 +109,7 @@ export const evadeHtmlCommentTest = src => {
 // /////////////////////////////////////////////////////////////////////////////
 
 const importPattern = sealRegexp(
-  new FERAL_REG_EXP('(^|[^.]|\\.\\.\\.)\\bimport(\\s*(?:\\(|/[/*]))', 'g'),
+  new FERAL_REG_EXP('(^|[^.]|\\.\\.\\.)\\bimport(\\s*(?:\\(|\\.|/[/*]))', 'g'),
 );
 
 /**
@@ -127,10 +127,18 @@ const importPattern = sealRegexp(
  * apparent import expressions in literal strings or comments.
  *
  * The current conservative rule looks for the identifier "import"
- * followed by either an open paren or something that looks like the
- * beginning of a comment. We assume that we do not need to worry
- * about html comment syntax because that was already rejected by
- * rejectHtmlComments.
+ * followed by either an open paren, a dot, or something that looks like
+ * the beginning of a comment. The dot case rejects not just a
+ * phase-qualified call such as `import.source(...)` or `import.defer(...)`,
+ * but any property access under `import` at all, including `import.meta`,
+ * regardless of whether the property is then called. This is broader than
+ * strictly necessary: the substring "import." can occur incidentally, for
+ * example in a module path or a comment, and such source text is rejected
+ * too. That tradeoff is intentional: covering every `import.<name>` form,
+ * called or not, without naming specific property names, is judged simpler
+ * and safer than narrowing the match to the shape of a call. We assume that
+ * we do not need to worry about html comment syntax because that was
+ * already rejected by rejectHtmlComments.
  *
  * this \s *must* match all kinds of syntax-defined whitespace. If e.g.
  * U+2028 (LINE SEPARATOR) or U+2029 (PARAGRAPH SEPARATOR) is treated as
