@@ -6,7 +6,7 @@ import {
 } from '../src/transforms.js';
 
 test('no-import-expression regexp', t => {
-  t.plan(14);
+  t.plan(24);
 
   // Note: we cannot define these as regular functions (and then stringify)
   // because the 'esm' module loader that we use for running the tests (i.e.
@@ -33,10 +33,34 @@ test('no-import-expression regexp', t => {
   const spread3 = "{\n...\nimport\n('exfil')}";
   const spread4 = "{\n...\nimport/**/\n('exfil')}";
 
+  // Source-phase and defer-phase dynamic import, e.g. `import.source('./x.wasm')`
+  // and `import.defer('./x.js')`, reach the host module loader exactly like
+  // `import(...)` does, and so must be rejected the same way.
+  const safe5 = "const a = foo.import('x')";
+  const safe6 = "const a = foo.import.source('x')";
+  const importSource = "const a = import.source('./module.wasm')";
+  const importSourceWhitespace = "const a = import . source('./module.wasm')";
+  // Already rejected before the fix: the comment-start branch of the pattern
+  // fires regardless of what follows the comment. Kept as a non-regression case.
+  const importSourceComment = "const a = import/*hah*/.source('./module.wasm')";
+  const importDefer = "const a = import.defer('./module.js')";
+
+  // Any property access under `import` is rejected, called or not: this
+  // disallows an acceptable set of valid programs (any text containing the
+  // substring "import." is now conservatively rejected) in exchange for a
+  // simpler rule that covers every `import.<name>` form, including
+  // `import.meta`, without naming specific property names.
+  const importMeta = 'const a = import.meta';
+  const importMetaChain = 'const a = import.meta.url';
+  const importMetaWhitespace = 'const a = import . meta';
+  const importAnyProperty = 'const a = import.anyPropertyAtAll';
+
   t.is(rejectImportExpressions(safe), safe, 'safe');
   t.is(rejectImportExpressions(safe2), safe2, 'safe2');
   t.is(rejectImportExpressions(safe3), safe3, 'safe3');
   t.is(rejectImportExpressions(safe4), safe4, 'safe4');
+  t.is(rejectImportExpressions(safe5), safe5, 'safe5');
+  t.is(rejectImportExpressions(safe6), safe6, 'safe6');
   t.throws(
     () => rejectImportExpressions(obvious),
     { instanceOf: SyntaxError },
@@ -86,6 +110,46 @@ test('no-import-expression regexp', t => {
     () => rejectImportExpressions(spread4),
     { instanceOf: SyntaxError },
     'spread4',
+  );
+  t.throws(
+    () => rejectImportExpressions(importSource),
+    { instanceOf: SyntaxError },
+    'importSource',
+  );
+  t.throws(
+    () => rejectImportExpressions(importSourceWhitespace),
+    { instanceOf: SyntaxError },
+    'importSourceWhitespace',
+  );
+  t.throws(
+    () => rejectImportExpressions(importSourceComment),
+    { instanceOf: SyntaxError },
+    'importSourceComment',
+  );
+  t.throws(
+    () => rejectImportExpressions(importDefer),
+    { instanceOf: SyntaxError },
+    'importDefer',
+  );
+  t.throws(
+    () => rejectImportExpressions(importMeta),
+    { instanceOf: SyntaxError },
+    'importMeta',
+  );
+  t.throws(
+    () => rejectImportExpressions(importMetaChain),
+    { instanceOf: SyntaxError },
+    'importMetaChain',
+  );
+  t.throws(
+    () => rejectImportExpressions(importMetaWhitespace),
+    { instanceOf: SyntaxError },
+    'importMetaWhitespace',
+  );
+  t.throws(
+    () => rejectImportExpressions(importAnyProperty),
+    { instanceOf: SyntaxError },
+    'importAnyProperty',
   );
 });
 
