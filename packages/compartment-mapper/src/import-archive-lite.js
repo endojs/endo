@@ -40,6 +40,7 @@
  */
 
 import { ZipReader } from '@endo/zip';
+import { asyncTrampoline } from '@endo/trampoline';
 import { link } from './link.js';
 import { parseLocatedJson } from './json.js';
 import { unpackReadPowers } from './powers.js';
@@ -105,7 +106,7 @@ const makeArchiveImportHookMaker = (
   const makeImportHook = ({
     packageLocation,
     packageName,
-    attenuators,
+    importAttenuator,
     // note `compartments` are not passed to makeImportHook because
     // the reference was passed to makeArchiveImportHookMaker.
   }) => {
@@ -136,11 +137,12 @@ const makeArchiveImportHookMaker = (
             // note it's not being marked as exit in sources
             // it could get marked and the second pass, when the archive is being executed, would have the data
             // to enforce which exits can be dynamically imported
-            return attenuateModuleHook(
+            return asyncTrampoline(
+              attenuateModuleHook,
               moduleSpecifier,
               record,
               compartmentDescriptor.policy,
-              attenuators,
+              importAttenuator,
             );
           } else {
             // if exitModuleImportHook is allowed, the mechanism to defer
@@ -310,13 +312,12 @@ export const parseArchive = async (
 
   const {
     compartments,
-    entry: { module: entryModuleSpecifier, compartment: entryCompartmentName },
+    entry: { module: entryModuleSpecifier },
   } = compartmentMap;
 
   const compartmentExitModuleImportHook = exitModuleImportHookMaker({
     modules,
     exitModuleImportHook,
-    entryCompartmentName,
   });
 
   // Archive integrity checks: ensure every module is pre-loaded so its hash
@@ -373,7 +374,6 @@ export const parseArchive = async (
     const compartmentExitModuleImportHook = exitModuleImportHookMaker({
       modules,
       exitModuleImportHook,
-      entryCompartmentName,
     });
     const makeImportHook = makeArchiveImportHookMaker(
       get,
