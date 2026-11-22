@@ -260,3 +260,19 @@ test('reject import property access, called or not', t => {
     'import.anyPropertyAtAll',
   );
 });
+
+test('allow import. in a trailing sourceURL comment', t => {
+  const c = new Compartment();
+  t.is(
+    c.evaluate('1 + 1\n//# sourceURL=file:///app/conditional-import.js\n'),
+    2,
+  );
+  t.throws(
+    () =>
+      c.evaluate(
+        // eslint-disable-next-line no-template-curly-in-string
+        'const a = `\n//# sourceURL=${import.source("x")}`\n',
+      ),
+    { message: /Possible import expression rejected/ },
+  );
+});

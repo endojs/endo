@@ -3,6 +3,7 @@
 import {
   FERAL_REG_EXP,
   SyntaxError,
+  regexpExec,
   stringReplace,
   stringSearch,
   stringSlice,
@@ -111,6 +112,25 @@ const importPattern = new FERAL_REG_EXP(
 );
 
 /**
+ * Matches a run of `//# sourceURL=` and `//# sourceMappingURL=` comments at
+ * the very end of the source, as module-source, compartment-mapper and
+ * bundlers append to evaluated code (a module's location may well contain
+ * `import.`, as in `conditional-import.js`).
+ *
+ * Each line must begin at a line start and its value must hold no whitespace
+ * and none of `*`, backtick, `$`, quotes or backslash. Such a line is inert
+ * wherever it stands: outside any literal it is a line comment; a regular
+ * expression literal cannot span lines; and inside a block comment, a string
+ * continued from the line before or a template literal, the line can neither
+ * close that context (no `*`, quote or backtick) nor open a substitution (no
+ * `$`). Since nothing but whitespace follows the run, an unclosed context
+ * there is a SyntaxError. So `rejectImportExpressions` need not scan it.
+ */
+const sourceMetaTrailerPattern = new FERAL_REG_EXP(
+  '(?:(?:^|[\\n\\r\\u2028\\u2029])//# source(?:Mapping)?URL=[^\\s*`$\'"\\\\]*)+\\s*$',
+);
+
+/**
  * Conservatively reject the source text if it may contain a dynamic
  * import expression. To reject without parsing, `rejectImportExpressions` will
  * also reject some other text as well.
@@ -138,6 +158,11 @@ const importPattern = new FERAL_REG_EXP(
  * we do not need to worry about html comment syntax because that was
  * already rejected by rejectHtmlComments.
  *
+ * The scan stops short of a trailing run of `//# sourceURL=` or
+ * `//# sourceMappingURL=` comments whose values could not end a comment,
+ * string or template (see `sourceMetaTrailerPattern`), so that a module
+ * whose location contains `import.` still loads.
+ *
  * this \s *must* match all kinds of syntax-defined whitespace. If e.g.
  * U+2028 (LINE SEPARATOR) or U+2029 (PARAGRAPH SEPARATOR) is treated as
  * whitespace by the parser, but not matched by /\s/, then this would admit
@@ -149,7 +174,12 @@ const importPattern = new FERAL_REG_EXP(
  * @returns {string}
  */
 export const rejectImportExpressions = src => {
-  const lineNumber = getLineNumber(src, importPattern);
+  const trailer = regexpExec(sourceMetaTrailerPattern, src);
+  const scanned =
+    trailer === null
+      ? src
+      : stringSlice(src, 0, src.length - trailer[0].length);
+  const lineNumber = getLineNumber(scanned, importPattern);
   if (lineNumber < 0) {
     return src;
   }
