@@ -177,6 +177,11 @@ jobs:
       - name: Run yarn build
         run: yarn build
 
+      # .node-version is pinned to 24 on this release line, not lts/*: on
+      # Node 26 (lts/* from October 2026) test:c8 dies loading c8's
+      # yargs 17.7.2, whose extensionless yargs/yargs Node 26 reads as ESM.
+      # To reverse: take yargs 17.7.3 (it renames that file yargs.cjs) in
+      # yarn.lock, check this job on Node 26, and restore lts/*.
       - name: Run yarn test:c8
         run: yarn test:c8
 
