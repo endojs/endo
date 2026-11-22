@@ -153,6 +153,52 @@ test('no-import-expression regexp', t => {
   );
 });
 
+test('no-import-expression regexp skips a trailing sourceURL comment', t => {
+  // module-source, compartment-mapper and bundlers append
+  // `//# sourceURL=<location>` to evaluated code, and a location may contain
+  // `import.` (`conditional-import.js`). Such a trailer is not scanned, so
+  // long as nothing on it could close a comment, string or template.
+  const accepted = [
+    'x;\n//# sourceURL=file:///app/conditional-import.js\n',
+    'x;\n//# sourceURL=file:///app/import.js',
+    'x;\r\n//# sourceURL=file:///app/import.js\r\n',
+    'x;\u2028//# sourceURL=file:///app/import(1).js',
+    '//# sourceURL=file:///app/import.js\n',
+    'x;\n//# sourceMappingURL=import.js.map\n//# sourceURL=file:///import.js\n',
+  ];
+  for (const src of accepted) {
+    t.is(rejectImportExpressions(src), src, JSON.stringify(src));
+  }
+
+  const rejected = [
+    // Not at the end of the source.
+    'x;\n//# sourceURL=file:///app/import.js\nimport.source(y)',
+    // Code before the trailer is still scanned.
+    'import.meta\n//# sourceURL=file:///app/ok.js\n',
+    // Not at a line start: the `//` is inside a regular expression literal.
+    'y = /[//# sourceURL=]/;import.source(x)\n',
+    // Whitespace ends the value.
+    'x\n//# sourceURL=a import.source(x)\n',
+    // `*` could close a block comment.
+    '/*\n//# sourceURL=*/import.source(x)\n',
+    // `$` could open a template substitution, a backtick close a template.
+    // eslint-disable-next-line no-template-curly-in-string
+    'a = `\n//# sourceURL=${import.source(x)}`\n',
+    'a = `\n//# sourceURL=`;import.source(x)\n',
+    // A quote could close a string continued from the line before.
+    "a = 'x\\\n//# sourceURL=';import.source(x)\n",
+    // A backslash could escape a line terminator.
+    'x;\n//# sourceURL=a\\import.source(x)\n',
+  ];
+  for (const src of rejected) {
+    t.throws(
+      () => rejectImportExpressions(src),
+      { instanceOf: SyntaxError },
+      JSON.stringify(src),
+    );
+  }
+});
+
 test('no-html-comment-expression regexp', t => {
   t.plan(6);
 
