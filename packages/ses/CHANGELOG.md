@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+### [0.18.9](https://github.com/endojs/endo/compare/ses@0.18.8...ses@0.18.9) (2026-11-23)
+
+
+### Bug Fixes
+
+* **ses:** reject any `import.<property>` access ([cdcd68c](https://github.com/endojs/endo/commit/cdcd68c1a6e7074fb89da49b288e62e7b6a52902))
+* **ses:** do not scan a trailing sourceURL comment for `import.` ([4e5e75d](https://github.com/endojs/endo/commit/4e5e75dc12114843a1469b30a1f8f04e1d9455c9))
+
+`rejectImportExpressions` now rejects any property access on `import`, such as `import.source(...)`, `import.defer(...)` and `import.meta`, except in a trailing `//# sourceURL=` or `//# sourceMappingURL=` comment. This is defense in depth on this line: `lockdown()` in ses 0.18 does not complete on any engine known to parse `import.source(...)`, so no escape through this path has been shown here. The same fix is released as ses 1.15.1 and 2.3.1, where it does close one.
+
+
+
 ### [0.18.8](https://github.com/endojs/endo/compare/ses@0.18.7...ses@0.18.8) (2023-09-12)
 
 
