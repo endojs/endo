@@ -115,8 +115,9 @@ const importPattern = sealRegexp(
 );
 
 /**
- * Matches a run of `//# sourceURL=` and `//# sourceMappingURL=` comments at
- * the very end of the source, as module-source, compartment-mapper and
+ * Matches one line of a run of `//# sourceURL=` and `//# sourceMappingURL=`
+ * comments at the very end of the source (`sourceMetaTrailerStart` finds
+ * the run), as module-source, compartment-mapper and
  * bundlers append to evaluated code (a module's location may well contain
  * `import.`, as in `conditional-import.js`).
  *
@@ -132,11 +133,56 @@ const importPattern = sealRegexp(
  * A `/*# sourceMappingURL=` block comment is not skipped but scanned like
  * any other code, which can only make the check stricter.
  */
-const sourceMetaTrailerPattern = freezeRegexp(
-  new FERAL_REG_EXP(
-    '(?:(?:^|[\\n\\r\\u2028\\u2029])//# source(?:Mapping)?URL=[^\\s*`$\'"\\\\]*)+\\s*$',
-  ),
+const sourceMetaLinePattern = freezeRegexp(
+  new FERAL_REG_EXP('^//# source(?:Mapping)?URL=[^\\s*`$\'"\\\\]*$'),
 );
+
+const whitespacePattern = freezeRegexp(new FERAL_REG_EXP('^\\s$'));
+
+const lineTerminatorPattern = freezeRegexp(
+  new FERAL_REG_EXP('^[\\n\\r\\u2028\\u2029]$'),
+);
+
+/**
+ * Returns the index at which the trailing run of source meta comments
+ * begins, at its leading line terminator if it has one, or the length of
+ * the source if there is no such run. It reads the source backward, one
+ * line at a time, and tests each line with `sourceMetaLinePattern` alone,
+ * so it takes time linear in the length of the source. A single regular
+ * expression for the whole run, `(?:(?:^|[\n\r\u2028\u2029])<line>)+\s*$`,
+ * finds the same run, but a search retries it at every line terminator,
+ * which takes time quadratic in the number of lines of the run.
+ *
+ * @param {string} src
+ * @returns {number}
+ */
+const sourceMetaTrailerStart = src => {
+  let end = src.length;
+  while (end > 0 && regexpExec(whitespacePattern, src[end - 1]) !== null) {
+    end -= 1;
+  }
+  let start = src.length;
+  for (;;) {
+    let lineStart = end;
+    while (
+      lineStart > 0 &&
+      regexpExec(lineTerminatorPattern, src[lineStart - 1]) === null
+    ) {
+      lineStart -= 1;
+    }
+    if (
+      regexpExec(sourceMetaLinePattern, stringSlice(src, lineStart, end)) ===
+      null
+    ) {
+      return start;
+    }
+    if (lineStart === 0) {
+      return 0;
+    }
+    start = lineStart - 1;
+    end = lineStart - 1;
+  }
+};
 
 /**
  * Conservatively reject the source text if it may contain a dynamic
@@ -168,7 +214,7 @@ const sourceMetaTrailerPattern = freezeRegexp(
  *
  * The scan stops short of a trailing run of `//# sourceURL=` or
  * `//# sourceMappingURL=` comments whose values could not end a comment,
- * string or template (see `sourceMetaTrailerPattern`), so that a module
+ * string or template (see `sourceMetaTrailerStart`), so that a module
  * whose location contains `import.` still loads.
  *
  * this \s *must* match all kinds of syntax-defined whitespace. If e.g.
@@ -182,11 +228,7 @@ const sourceMetaTrailerPattern = freezeRegexp(
  * @returns {string}
  */
 export const rejectImportExpressions = src => {
-  const trailer = regexpExec(sourceMetaTrailerPattern, src);
-  const scanned =
-    trailer === null
-      ? src
-      : stringSlice(src, 0, src.length - trailer[0].length);
+  const scanned = stringSlice(src, 0, sourceMetaTrailerStart(src));
   const lineNumber = getLineNumber(scanned, importPattern);
   if (lineNumber < 0) {
     return src;
