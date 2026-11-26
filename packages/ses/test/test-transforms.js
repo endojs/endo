@@ -1,4 +1,4 @@
-/* global btoa */
+/* global btoa, performance */
 import test from 'ava';
 import {
   rejectImportExpressions,
@@ -433,4 +433,30 @@ test('no-eval-expression regexp', t => {
   // mentioning eval() in a comment *should* be safe, but requires a full
   // parser to check, and a cheap regexp test will conservatively reject it.
   // So we don't assert that behavior one way or the other
+});
+
+test('no-import-expression regexp finds a source meta trailer in linear time', t => {
+  // Each input is some 200,000 characters of trailer-shaped lines that do
+  // not end the source as a trailer must, so a regular expression search for
+  // the run retries it at every line. Found by reading the source backward,
+  // each takes well under a millisecond.
+  const lines = '\n//# sourceURL=a'.repeat(12_500);
+  /** @type {Array<[string, boolean]>} */
+  const inputs = [
+    [`x;${lines}\nx`, false],
+    [`x;${lines} x`, false],
+    [`x;${lines}*`, false],
+    [`x;${lines}\nimport('x')`, true],
+    [`x;${lines}\n`, false],
+  ];
+  for (const [src, rejected] of inputs) {
+    const start = performance.now();
+    if (rejected) {
+      t.throws(() => rejectImportExpressions(src), { instanceOf: SyntaxError });
+    } else {
+      t.is(rejectImportExpressions(src), src);
+    }
+    const elapsed = performance.now() - start;
+    t.true(elapsed < 100, `${src.length} characters in ${elapsed} ms`);
+  }
 });
