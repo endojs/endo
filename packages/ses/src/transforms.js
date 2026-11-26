@@ -128,6 +128,9 @@ const importPattern = sealRegexp(
  * close that context (no `*`, quote or backtick) nor open a substitution (no
  * `$`). Since nothing but whitespace follows the run, an unclosed context
  * there is a SyntaxError. So `rejectImportExpressions` need not scan it.
+ *
+ * A `/*# sourceMappingURL=` block comment is not skipped but scanned like
+ * any other code, which can only make the check stricter.
  */
 const sourceMetaTrailerPattern = freezeRegexp(
   new FERAL_REG_EXP(
