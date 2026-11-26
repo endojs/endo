@@ -1,3 +1,4 @@
+/* global btoa */
 import test from 'ava';
 import {
   rejectImportExpressions,
@@ -195,6 +196,114 @@ test('no-import-expression regexp skips a trailing sourceURL comment', t => {
       () => rejectImportExpressions(src),
       { instanceOf: SyntaxError },
       JSON.stringify(src),
+    );
+  }
+});
+
+// Every line terminator the language defines, written as escapes. `\n` is
+// the control: each other terminator must behave exactly as it does.
+const lineTerminators = [
+  ['LF', '\n'],
+  ['CR', '\r'],
+  ['CRLF', '\r\n'],
+  ['LS', '\u2028'],
+  ['PS', '\u2029'],
+];
+
+test('no-import-expression regexp rejects property access across any line terminator', t => {
+  const properties = ['source', 'defer', 'meta', 'meta.url', 'anyPropertyAtAll'];
+  for (const [name, eol] of lineTerminators) {
+    for (const property of properties) {
+      for (const src of [
+        `const a = import${eol}.${property}`,
+        `const a = import.${eol}${property}`,
+        `const a = import${eol}.${eol}${property}`,
+        `const a = import ${eol} . ${eol} ${property}`,
+      ]) {
+        t.throws(
+          () => rejectImportExpressions(src),
+          { instanceOf: SyntaxError },
+          `${name}: ${JSON.stringify(src)}`,
+        );
+      }
+    }
+  }
+});
+
+test('no-import-expression regexp scans past a sourceURL comment that a line terminator ends', t => {
+  for (const [name, eol] of lineTerminators) {
+    // The terminator ends the line comment, so what follows it is live code.
+    const live = `//# sourceURL=file:///${eol};import.source('x')`;
+    t.throws(
+      () => rejectImportExpressions(live),
+      { instanceOf: SyntaxError },
+      `${name}: ${JSON.stringify(live)}`,
+    );
+    const liveAfterCode = `x;\n//# sourceURL=file:///${eol}import('x')`;
+    t.throws(
+      () => rejectImportExpressions(liveAfterCode),
+      { instanceOf: SyntaxError },
+      `${name}: ${JSON.stringify(liveAfterCode)}`,
+    );
+    // A terminator after the trailer leaves the trailer at the end, skipped.
+    for (const src of [
+      `x;${eol}//# sourceURL=file:///app/import.js${eol}`,
+      `x;${eol}//# sourceURL=file:///app/import.js${eol}${eol}`,
+      `x;\n//# sourceURL=file:///app/import.source.js${eol}`,
+    ]) {
+      t.is(rejectImportExpressions(src), src, `${name}: ${JSON.stringify(src)}`);
+    }
+  }
+});
+
+test('no-import-expression regexp does not skip a block-comment source map', t => {
+  // Only `//#` line comments are skipped. A `/*# sourceMappingURL=... */`
+  // trailer is scanned like any code, so the check is only stricter.
+  for (const src of [
+    'x;\n/*# sourceMappingURL=import.js.map */',
+    'x;\n/*# sourceMappingURL=a.js.map */\n',
+    "x;\n/*# sourceMappingURL=a.js.map */import('y')",
+    "x;\n/*# sourceMappingURL=a.js.map */\nimport.source('y')",
+    "x;\n/*\n//# sourceMappingURL=a.js.map */\nimport.source('y')",
+  ]) {
+    if (src.includes('import')) {
+      t.throws(
+        () => rejectImportExpressions(src),
+        { instanceOf: SyntaxError },
+        JSON.stringify(src),
+      );
+    } else {
+      t.is(rejectImportExpressions(src), src, JSON.stringify(src));
+    }
+  }
+});
+
+test('no-import-expression regexp skips an inline data: source map', t => {
+  // A realistic inline source map: a few kilobytes of base64 JSON.
+  const map = JSON.stringify({
+    version: 3,
+    sources: ['file:///app/conditional-import.js'],
+    names: ['importSource', 'meta'],
+    mappings: 'AAAA,SAASA,YAAY,CAACC,IAAI;'.repeat(200),
+  });
+  const trailer = `//# sourceMappingURL=data:application/json;base64,${btoa(map)}`;
+  t.true(trailer.length > 4096);
+  const code = 'export const x = 1;\n';
+  for (const src of [
+    `${code}${trailer}`,
+    `${code}${trailer}\n`,
+    `${code}//# sourceURL=file:///app/conditional-import.js\n${trailer}\n`,
+  ]) {
+    t.is(rejectImportExpressions(src), src, `${src.length} characters`);
+  }
+  for (const src of [
+    `${code}${trailer}\nimport('x');\n`,
+    `${code}${trailer}\nimport.source('x');\n`,
+  ]) {
+    t.throws(
+      () => rejectImportExpressions(src),
+      { instanceOf: SyntaxError },
+      `${src.length} characters`,
     );
   }
 });
