@@ -210,7 +210,13 @@ const lineTerminators = [
 ];
 
 test('no-import-expression regexp rejects property access across any line terminator', t => {
-  const properties = ['source', 'defer', 'meta', 'meta.url', 'anyPropertyAtAll'];
+  const properties = [
+    'source',
+    'defer',
+    'meta',
+    'meta.url',
+    'anyPropertyAtAll',
+  ];
   for (const [name, eol] of lineTerminators) {
     for (const property of properties) {
       for (const src of [
@@ -250,7 +256,11 @@ test('no-import-expression regexp scans past a sourceURL comment that a line ter
       `x;${eol}//# sourceURL=file:///app/import.js${eol}${eol}`,
       `x;\n//# sourceURL=file:///app/import.source.js${eol}`,
     ]) {
-      t.is(rejectImportExpressions(src), src, `${name}: ${JSON.stringify(src)}`);
+      t.is(
+        rejectImportExpressions(src),
+        src,
+        `${name}: ${JSON.stringify(src)}`,
+      );
     }
   }
 });
