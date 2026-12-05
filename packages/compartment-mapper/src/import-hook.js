@@ -33,6 +33,7 @@ import { unpackReadPowers } from './powers.js';
  *   ChooseModuleDescriptorParams,
  *   ChooseModuleDescriptorYieldables,
  *   ExitModuleImportHook,
+ *   ExitModuleImportNowHook,
  *   FindRedirectParams,
  *   ImportHookMaker,
  *   ImportNowHookMaker,
@@ -260,40 +261,60 @@ const findRedirect = ({
 };
 
 /**
+ * Makes a virtual module source for an exit module given as a namespace
+ * object in the `modules` option.
+ *
+ * @param {any} ns
+ * @returns {VirtualModuleSource}
+ */
+const makeExitModuleSource = ns =>
+  freeze({
+    imports: [],
+    exports: ns ? keys(ns) : [],
+    execute: moduleExports => {
+      moduleExports.default = ns;
+      assign(moduleExports, ns);
+    },
+  });
+
+/**
+ * Layers the `modules` option (exit modules provided directly by the caller)
+ * on top of an optional exit module import hook.
+ *
+ * Works for both the asynchronous {@link ExitModuleImportHook} and its
+ * synchronous counterpart {@link ExitModuleImportNowHook}, which are otherwise
+ * handled identically: a module found in `modules` wins, and anything else is
+ * delegated to the hook, if any, along with the `packageLocation` of the
+ * importing package.
+ *
+ * A module found in `modules` is returned directly rather than wrapped in a
+ * `Promise`, so a caller of the asynchronous flavor must `await` the result (as
+ * all of them already do); this is what lets one implementation serve both.
+ *
+ * @template {ExitModuleImportHook | ExitModuleImportNowHook} [THook=ExitModuleImportHook]
  * @param {object} params
  * @param {Record<string, any>} [params.modules]
- * @param {ExitModuleImportHook} [params.exitModuleImportHook]
- * @param {string} params.entryCompartmentName
- * @returns {ExitModuleImportHook|undefined}
+ * @param {THook} [params.exitModuleImportHook]
+ * @returns {THook|undefined}
  */
 export const exitModuleImportHookMaker = ({
   modules = undefined,
   exitModuleImportHook = undefined,
-  entryCompartmentName,
 }) => {
-  if (!modules && !exitModuleImportHook) {
-    return undefined;
+  if (!modules) {
+    return exitModuleImportHook;
   }
-  return async specifier => {
-    if (modules && has(modules, specifier)) {
-      const ns = modules[specifier];
-      return freeze({
-        imports: [],
-        exports: ns ? keys(ns) : [],
-        execute: moduleExports => {
-          moduleExports.default = ns;
-          assign(moduleExports, ns);
-        },
-      });
+  /** @type {ExitModuleImportHook | ExitModuleImportNowHook} */
+  const hook = (specifier, packageLocation) => {
+    if (has(modules, specifier)) {
+      return makeExitModuleSource(modules[specifier]);
     }
     if (exitModuleImportHook) {
-      // The entryCompartmentName is a file URL when constructing an archive or
-      // importing from a file system, but is merely a zip archive root
-      // directory name when importing from an archive.
-      return exitModuleImportHook(specifier, entryCompartmentName);
+      return exitModuleImportHook(specifier, packageLocation);
     }
     return undefined;
   };
+  return /** @type {THook} */ (hook);
 };
 
 /**
@@ -665,7 +686,7 @@ export const makeImportHookMaker = (
   const makeImportHook = ({
     packageLocation,
     packageName: _packageName,
-    attenuators,
+    importAttenuator,
     parse,
     shouldDeferError,
     compartments,
@@ -761,11 +782,12 @@ export const makeImportHookMaker = (
               // note it's not being marked as exit in sources
               // it could get marked and the second pass, when the archive is being executed, would have the data
               // to enforce which exits can be dynamically imported
-              const attenuatedRecord = await attenuateModuleHook(
+              const attenuatedRecord = await asyncTrampoline(
+                attenuateModuleHook,
                 moduleSpecifier,
                 record,
                 compartmentDescriptor.policy,
-                attenuators,
+                importAttenuator,
               );
               return attenuatedRecord;
             }
@@ -867,6 +889,7 @@ export function makeImportNowHookMaker(
   const makeImportNowHook = ({
     packageLocation,
     packageName: _packageName,
+    importNowAttenuator: importAttenuatorNow,
     parse,
     compartments,
     shouldDeferError,
@@ -905,7 +928,14 @@ export function makeImportNowHookMaker(
               moduleSpecifier,
             )} was not in the compartment map and an attempt was made to load it as a builtin`,
           });
-          return exitRecord;
+
+          return syncTrampoline(
+            attenuateModuleHook,
+            moduleSpecifier,
+            exitRecord,
+            compartmentDescriptor.policy,
+            importAttenuatorNow,
+          );
         }
         throw Error(
           `Cannot find external module ${q(

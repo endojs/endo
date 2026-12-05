@@ -161,7 +161,6 @@ export const loadFromMap = async (readPowers, compartmentMap, options = {}) => {
     const compartmentExitModuleImportHook = exitModuleImportHookMaker({
       modules,
       exitModuleImportHook,
-      entryCompartmentName,
     });
     const makeImportHook = makeImportHookMaker(
       readPowers,
@@ -196,7 +195,10 @@ export const loadFromMap = async (readPowers, compartmentMap, options = {}) => {
           entryModuleSpecifier,
           compartmentDescriptors: compartmentMap.compartments,
           searchSuffixes,
-          importNowHook: exitModuleImportNowHook,
+          importNowHook: exitModuleImportHookMaker({
+            modules,
+            exitModuleImportHook: exitModuleImportNowHook,
+          }),
           moduleSourceHook,
         },
       );
