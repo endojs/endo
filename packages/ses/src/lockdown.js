@@ -247,6 +247,7 @@ export const repairIntrinsics = (options = {}) => {
     urlBlobTaming = /** @type {'retain' | 'remove'} */ (
       getenv('LOCKDOWN_URL_BLOB_TAMING', 'retain', ['remove'])
     ),
+    __rejectSomeDirectEvalExpressions__ = true,
     dateTaming, // deprecated
     mathTaming, // deprecated
     ...extraOptions
@@ -483,6 +484,7 @@ export const repairIntrinsics = (options = {}) => {
     newGlobalPropertyNames: initialGlobalPropertyNames,
     makeCompartmentConstructor,
     markVirtualizedNativeFunction,
+    __rejectSomeDirectEvalExpressions__,
   });
 
   if (
