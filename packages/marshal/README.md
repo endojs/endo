@@ -43,8 +43,8 @@ console.log(o1 === o2);
 
 Additionally, this module exports a `makePassableKit` function for encoding into
 and decoding from a directly-serialized format in which string comparison
-corresponds with arbitrary value comparison (cf.
-[Patterns: Rank order and key order](https://github.com/endojs/endo/blob/master/packages/patterns/README.md#rank-order-and-key-order).
+corresponds with arbitrary value comparison (see
+[Key: Rank order and key order](https://docs.endojs.org/types/_endo_patterns.Key.html#rank-order-and-key-order)).
 Rather than accepting `convertValToSlot` and `convertSlotToVal` functions and
 keeping a "slots" side table, `makePassableKit` expects
 {encode,decode}{Remotable,Promise,Error} functions that directly convert between

@@ -1,5 +1,17 @@
 # @endo/compartment-mapper
 
+## 2.4.1
+
+### Patch Changes
+
+- [#3363](https://github.com/endojs/endo/pull/3363) [`bb3f277`](https://github.com/endojs/endo/commit/bb3f2770ee86a558de9012961e16f4876cdca863) Thanks [@boneskull](https://github.com/boneskull)! - Fixed an issue where a package name could collide with an internal special compartment name.
+
+- [#3380](https://github.com/endojs/endo/pull/3380) [`ab1eaf4`](https://github.com/endojs/endo/commit/ab1eaf417fff5c6d05214a6639378ab87bcfbbd6) Thanks [@boneskull](https://github.com/boneskull)! - Fixed an issue where an exit module (such as a Node.js builtin) loaded by a dynamic `require()` was not attenuated per `builtins` policy, so the requiring package received the whole module. Exit modules provided in the `modules` option can now also be loaded by a dynamic `require()`.
+
+- [#3354](https://github.com/endojs/endo/pull/3354) [`77d9d0c`](https://github.com/endojs/endo/commit/77d9d0cdf82e58e0dcf6f38fdc54798e37f0ab93) Thanks [@boneskull](https://github.com/boneskull)! - Fixed an issue where certain combinations of conditions and subpath exports could result in the wrong module being loaded.
+- Updated dependencies [[`679d9af`](https://github.com/endojs/endo/commit/679d9afaa4acd089f578055118b6711a22537f05), [`d745d3f`](https://github.com/endojs/endo/commit/d745d3fb4b78bf3838ab146fb2d15647255638f7), [`194f816`](https://github.com/endojs/endo/commit/194f816b415f6cceb1e964541da40e2b7decb505)]:
+  - ses@2.4.0
+
 ## 2.4.0
 
 ### Minor Changes
