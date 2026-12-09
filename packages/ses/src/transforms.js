@@ -4,6 +4,7 @@ import {
   FERAL_REG_EXP,
   SyntaxError,
   freezeRegexp,
+  regexpExec,
   regexpReplace,
   regexpSearch,
   sealRegexp,
@@ -110,8 +111,78 @@ export const evadeHtmlCommentTest = src => {
 // /////////////////////////////////////////////////////////////////////////////
 
 const importPattern = sealRegexp(
-  new FERAL_REG_EXP('(^|[^.]|\\.\\.\\.)\\bimport(\\s*(?:\\(|/[/*]))', 'g'),
+  new FERAL_REG_EXP('(^|[^.]|\\.\\.\\.)\\bimport(\\s*(?:\\(|\\.|/[/*]))', 'g'),
 );
+
+/**
+ * Matches one line of a run of `//# sourceURL=` and `//# sourceMappingURL=`
+ * comments at the very end of the source (`sourceMetaTrailerStart` finds
+ * the run), as module-source, compartment-mapper and
+ * bundlers append to evaluated code (a module's location may well contain
+ * `import.`, as in `conditional-import.js`).
+ *
+ * Each line must begin at a line start and its value must hold no whitespace
+ * and none of `*`, backtick, `$`, quotes or backslash. Such a line is inert
+ * wherever it stands: outside any literal it is a line comment; a regular
+ * expression literal cannot span lines; and inside a block comment, a string
+ * continued from the line before or a template literal, the line can neither
+ * close that context (no `*`, quote or backtick) nor open a substitution (no
+ * `$`). Since nothing but whitespace follows the run, an unclosed context
+ * there is a SyntaxError. So `rejectImportExpressions` need not scan it.
+ *
+ * A `/*# sourceMappingURL=` block comment is not skipped but scanned like
+ * any other code, which can only make the check stricter.
+ */
+const sourceMetaLinePattern = freezeRegexp(
+  new FERAL_REG_EXP('^//# source(?:Mapping)?URL=[^\\s*`$\'"\\\\]*$'),
+);
+
+const whitespacePattern = freezeRegexp(new FERAL_REG_EXP('^\\s$'));
+
+const lineTerminatorPattern = freezeRegexp(
+  new FERAL_REG_EXP('^[\\n\\r\\u2028\\u2029]$'),
+);
+
+/**
+ * Returns the index at which the trailing run of source meta comments
+ * begins, at its leading line terminator if it has one, or the length of
+ * the source if there is no such run. It reads the source backward, one
+ * line at a time, and tests each line with `sourceMetaLinePattern` alone,
+ * so it takes time linear in the length of the source. A single regular
+ * expression for the whole run, `(?:(?:^|[\n\r\u2028\u2029])<line>)+\s*$`,
+ * finds the same run, but a search retries it at every line terminator,
+ * which takes time quadratic in the number of lines of the run.
+ *
+ * @param {string} src
+ * @returns {number}
+ */
+const sourceMetaTrailerStart = src => {
+  let end = src.length;
+  while (end > 0 && regexpExec(whitespacePattern, src[end - 1]) !== null) {
+    end -= 1;
+  }
+  let start = src.length;
+  for (;;) {
+    let lineStart = end;
+    while (
+      lineStart > 0 &&
+      regexpExec(lineTerminatorPattern, src[lineStart - 1]) === null
+    ) {
+      lineStart -= 1;
+    }
+    if (
+      regexpExec(sourceMetaLinePattern, stringSlice(src, lineStart, end)) ===
+      null
+    ) {
+      return start;
+    }
+    if (lineStart === 0) {
+      return 0;
+    }
+    start = lineStart - 1;
+    end = lineStart - 1;
+  }
+};
 
 /**
  * Conservatively reject the source text if it may contain a dynamic
@@ -128,10 +199,23 @@ const importPattern = sealRegexp(
  * apparent import expressions in literal strings or comments.
  *
  * The current conservative rule looks for the identifier "import"
- * followed by either an open paren or something that looks like the
- * beginning of a comment. We assume that we do not need to worry
- * about html comment syntax because that was already rejected by
- * rejectHtmlComments.
+ * followed by either an open paren, a dot, or something that looks like
+ * the beginning of a comment. The dot case rejects not just a
+ * phase-qualified call such as `import.source(...)` or `import.defer(...)`,
+ * but any property access under `import` at all, including `import.meta`,
+ * regardless of whether the property is then called. This is broader than
+ * strictly necessary: the substring "import." can occur incidentally, for
+ * example in a module path or a comment, and such source text is rejected
+ * too. That tradeoff is intentional: covering every `import.<name>` form,
+ * called or not, without naming specific property names, is judged simpler
+ * and safer than narrowing the match to the shape of a call. We assume that
+ * we do not need to worry about html comment syntax because that was
+ * already rejected by rejectHtmlComments.
+ *
+ * The scan stops short of a trailing run of `//# sourceURL=` or
+ * `//# sourceMappingURL=` comments whose values could not end a comment,
+ * string or template (see `sourceMetaTrailerStart`), so that a module
+ * whose location contains `import.` still loads.
  *
  * this \s *must* match all kinds of syntax-defined whitespace. If e.g.
  * U+2028 (LINE SEPARATOR) or U+2029 (PARAGRAPH SEPARATOR) is treated as
@@ -144,7 +228,8 @@ const importPattern = sealRegexp(
  * @returns {string}
  */
 export const rejectImportExpressions = src => {
-  const lineNumber = getLineNumber(src, importPattern);
+  const scanned = stringSlice(src, 0, sourceMetaTrailerStart(src));
+  const lineNumber = getLineNumber(scanned, importPattern);
   if (lineNumber < 0) {
     return src;
   }
