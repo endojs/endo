@@ -23,6 +23,7 @@
  *   CreateParsersConfig,
  *   PipelineConfig,
  *   PipelineLanguageConfig,
+ *   VisitorResultsSpec,
  * } from './types/pipeline.js'
  * @import {PipelineConfigForCjs} from './types/internal.js'
  */
@@ -272,8 +273,8 @@ const createAsyncParserFromConfig = (language, config, pool) => {
  * `workerScript` is only required when `.async` is first dereferenced;
  * sync-only consumers may omit it.
  *
- * @template {readonly any[]} [TVisitorResults=unknown[]] Tuple type of
- * user-defined visitor results.
+ * @template {VisitorResultsSpec} [TVisitorResults=unknown[]] Visitor results
+ * per language; see {@link VisitorResultsSpec}.
  * @param {CreateParsersConfig<TVisitorResults>} [config]
  * @returns {PipelinedParsers}
  */

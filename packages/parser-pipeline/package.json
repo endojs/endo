@@ -46,10 +46,11 @@
     "lint": "yarn lint:types && yarn lint:eslint",
     "lint-fix": "yarn lint:eslint --fix && yarn lint:types",
     "lint:eslint": "eslint .",
-    "lint:types": "tsc",
+    "lint:types": "tsc -b",
     "postpack": "git clean -fX -e node_modules/",
     "prepack": "git clean -fX -e node_modules/ && tsc --build tsconfig.build.json",
-    "test": "ava",
+    "test": "ava && yarn test:types",
+    "test:types": "tsc --build tsconfig.build.json && tsd -f \"test/*.test-d.ts\"; s=$?; git clean -fqX -- index.d.ts index.d.ts.map src tsconfig.build.tsbuildinfo; exit $s",
     "test:c8": "c8 ${C8_OPTIONS:-} ses-ava",
     "test:xs": "exit 0"
   },
@@ -76,6 +77,15 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "tsd": {
+    "compilerOptions": {
+      "lib": [
+        "esnext",
+        "dom",
+        "dom.iterable"
+      ]
+    }
   },
   "ava": {
     "files": [

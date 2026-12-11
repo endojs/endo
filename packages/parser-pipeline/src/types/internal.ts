@@ -25,7 +25,8 @@ import type {
   PipelineLanguageConfig,
   PipelineRecord,
   RecordFinalizer,
-  VisitorPassFactory,
+  AnyVisitorPassFactory,
+  VisitorResultsSpec,
 } from './pipeline.js';
 
 /**
@@ -39,7 +40,7 @@ import type {
  * @internal
  */
 export interface PipelineConfigForCjs<
-  TVisitorResults extends readonly any[] = unknown[],
+  TVisitorResults extends VisitorResultsSpec = unknown[],
 > extends PipelineLanguageConfig<CjsLanguage, TVisitorResults> {
   /** Main-thread finalizer for CJS. */
   finalizeRecord: RecordFinalizer<CjsLanguage>;
@@ -69,7 +70,7 @@ export interface RunPipelineOptions<TLanguage extends PipelineLanguage> {
   /**
    * Visitor pass factories.
    */
-  visitorFactories: VisitorPassFactory[];
+  visitorFactories: readonly AnyVisitorPassFactory[];
   /**
    * Babel parser options.
    */
@@ -219,12 +220,13 @@ export type LanguageRegistry = {
  * block in their input — without a `finalizeRecord` there's no useful CJS
  * pipeline to build.
  *
- * @template TVisitorResults - Tuple type of user-defined visitor results.
+ * @template TVisitorResults - Visitor results per language; see
+ *   {@link VisitorResultsSpec}.
  * @internal
  */
 
 export interface FinalPipelineConfig<
-  TVisitorResults extends readonly any[] = unknown[],
+  TVisitorResults extends VisitorResultsSpec = unknown[],
 > {
   /** ESM-specific pipeline configuration (always present). */
   mjs: FinalPipelineLanguageConfig<MjsLanguage, TVisitorResults>;
