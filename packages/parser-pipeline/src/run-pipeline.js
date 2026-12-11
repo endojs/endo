@@ -14,7 +14,7 @@ import { LANGUAGES } from './languages.js';
 
 /**
  * @import { RunPipelineOptions, RunPipelineResult } from './types/internal.js'
- * @import { BabelParseError, PipelineLanguage, PipelineRecord, VisitorPass } from './types/pipeline.js'
+ * @import { BabelParseError, PipelineLanguage, PipelineRecord } from './types/pipeline.js'
  */
 
 const { default: traverseBabel } = traverse;
@@ -82,13 +82,10 @@ export const runPipeline = ({
   // User-defined passes run in order. Each pass's done() fires immediately
   // after its own traversal so later passes see any mutations made earlier.
   const passes = visitorFactories.map(factory => factory(location, specifier));
-  const visitorResults = passes.map(
-    /** @param {VisitorPass<unknown>} pass */
-    pass => {
-      traverseBabel(ast, pass.visitor);
-      return pass.done?.();
-    },
-  );
+  const visitorResults = passes.map(pass => {
+    traverseBabel(ast, pass.visitor);
+    return pass.done?.();
+  });
 
   // Implicit module-source transform runs last.
   traverseBabel(ast, ctx.transformPass.visitor);

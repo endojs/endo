@@ -12,7 +12,7 @@
         "packages/module-source",
         "packages/test262-runner",
         "packages/ses/test262",
-        "packages/ses/types.test-d.ts",
+        "**/*.test-d.ts",
         "packages/parser-pipeline/test/fixture/*-error.js",
         "**/build",
         "**/demo",

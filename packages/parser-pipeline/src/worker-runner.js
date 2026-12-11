@@ -12,7 +12,11 @@
  *   ClonedParseError,
  *   WorkerErrorMessage,
  * } from './types/worker.js'
- * @import {WorkerPipelineConfig, BabelParseError} from './types/pipeline.js'
+ * @import {
+ *   WorkerPipelineConfig,
+ *   BabelParseError,
+ *   VisitorResultsSpec,
+ * } from './types/pipeline.js'
  * @import {MessagePort} from 'node:worker_threads'
  * @import {RunPipelineInWorkerOptions} from './types/pipeline.js'
  */
@@ -92,8 +96,10 @@ const makeClonedParseError = error => ({
  *    `visitorResults` contains only user-defined results (not module-source).
  *    `finalizeRecord` is NOT applied in the worker; it runs on the main thread.
  *
+ * @template {VisitorResultsSpec} [TVisitorResults=unknown[]] Visitor results
+ * per language; see {@link VisitorResultsSpec}.
  * @param {MessagePort} port The worker's `parentPort`.
- * @param {WorkerPipelineConfig} config
+ * @param {WorkerPipelineConfig<TVisitorResults>} config
  *   Worker-scoped pipeline configuration. Only Babel options and factory arrays
  *   are accepted; lifecycle hooks, loggers, and record finalizers are
  *   main-thread concerns and have no effect inside a worker.
