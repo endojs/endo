@@ -3,6 +3,7 @@ import {
   TypeError,
   WeakSet,
   arrayFilter,
+  arrayIncludes,
   create,
   defineProperty,
   entries,
@@ -23,6 +24,7 @@ import {
   universalPropertyNames,
   permitted,
 } from './permits.js';
+import { getForeignHostConstructorNames } from './host-realm.js';
 
 /**
  * @import {Reporter} from './reporting-types.js'
@@ -66,10 +68,16 @@ function initProperties(obj, descs) {
 // sampleGlobals creates an intrinsics object, suitable for
 // interinsicsCollector.addIntrinsics, from the named properties of a global
 // object.
+// A host constructor installed from another realm is not sampled: lockdown
+// treats it as absent (see host-realm.js).
 function sampleGlobals(globalObject, newPropertyNames) {
   const newIntrinsics = { __proto__: null };
+  const foreignNames = getForeignHostConstructorNames(globalObject);
   for (const [globalName, intrinsicName] of entries(newPropertyNames)) {
-    if (hasOwn(globalObject, globalName)) {
+    if (
+      hasOwn(globalObject, globalName) &&
+      !arrayIncludes(foreignNames, globalName)
+    ) {
       newIntrinsics[intrinsicName] = globalObject[globalName];
     }
   }
