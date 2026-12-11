@@ -104,6 +104,7 @@ const moduleAliases = new WeakMap();
  * @property {boolean} noNamespaceBox
  * @property {(fullSpecifier: string) => Promise<ModuleExportsNamespace>} compartmentImport
  * @property {boolean} [noAggregateLoadErrors]
+ * @property {boolean} __rejectSomeDirectEvalExpressions__
  */
 
 /**
@@ -259,6 +260,7 @@ defineProperties(InertCompartment, {
  * @param {object} [options]
  * @param {Compartment} [options.parentCompartment]
  * @param {boolean} [options.enforceNew]
+ * @param {boolean} [options.__rejectSomeDirectEvalExpressions__]
  * @returns {Compartment['constructor']}
  */
 
@@ -336,7 +338,11 @@ export const makeCompartmentConstructor = (
   targetMakeCompartmentConstructor,
   intrinsics,
   markVirtualizedNativeFunction,
-  { parentCompartment = undefined, enforceNew = false } = {},
+  {
+    parentCompartment = undefined,
+    enforceNew = false,
+    __rejectSomeDirectEvalExpressions__ = true,
+  } = {},
 ) => {
   /**
    * @this {Compartment}
@@ -405,6 +411,7 @@ export const makeCompartmentConstructor = (
       makeCompartmentConstructor: targetMakeCompartmentConstructor,
       parentCompartment: compartment,
       markVirtualizedNativeFunction,
+      __rejectSomeDirectEvalExpressions__,
     });
 
     // TODO: maybe add evalTaming to the Compartment constructor 3rd options?
@@ -474,6 +481,7 @@ export const makeCompartmentConstructor = (
       noNamespaceBox,
       compartmentImport,
       noAggregateLoadErrors,
+      __rejectSomeDirectEvalExpressions__,
     });
   }
 
