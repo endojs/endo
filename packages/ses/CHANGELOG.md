@@ -1,5 +1,15 @@
 # ses
 
+## 2.4.1
+
+### Patch Changes
+
+- [#3392](https://github.com/endojs/endo/pull/3392) [`fe0853c`](https://github.com/endojs/endo/commit/fe0853c9e2b23566ce33f449045b68617ca2c22d) Thanks [@kriskowal](https://github.com/kriskowal)! - Direct private security reports to the Endo security disclosure group. The security policy explains how to assemble the group's email address.
+
+- [#3395](https://github.com/endojs/endo/pull/3395) [`ca53145`](https://github.com/endojs/endo/commit/ca5314593c0fb41674a8d5b839180b29ad5c8b0a) Thanks [@kriskowal](https://github.com/kriskowal)! - `rejectImportExpressions` rejects any property access on `import`, including `import.source(...)`, `import.defer(...)`, the bare `import.meta` property and any future faux property of `import`, whether or not the access is then called. Engines that parse the source-phase and deferred-import proposals accept `import.source(specifier)` and `import.defer(specifier)` in script code as dynamic imports, which reached the host's module loader from inside a compartment.
+
+  This is intentionally broader than strictly necessary: source text that only incidentally contains `import.` (in a string or a comment) is now rejected too, except in a trailing `//# sourceURL=` or `//# sourceMappingURL=` comment, as module loaders and bundlers append, whose value cannot end a comment, string or template. `evadeImportExpressionTest` shares the pattern and now also rewrites `import.` to `__import__.`.
+
 ## 2.4.0
 
 ### Minor Changes
