@@ -21,6 +21,7 @@ import {
   FERAL_EVAL,
   TypeError,
   arrayFilter,
+  arrayIncludes,
   globalThis,
   is,
   ownKeys,
@@ -64,6 +65,8 @@ import { tameFauxDataProperties } from './tame-faux-data-properties.js';
 import { tameRegeneratorRuntime } from './tame-regenerator-runtime.js';
 import { shimArrayBufferTransfer } from './shim-arraybuffer-transfer.js';
 import { reportInGroup, chooseReporter } from './reporting.js';
+import { getForeignHostConstructorNames } from './host-realm.js';
+import { wrapForeignUrlConstructors } from './url-wrapper.js';
 
 /** @import {LockdownOptions} from '../types.js' */
 
@@ -247,6 +250,9 @@ export const repairIntrinsics = (options = {}) => {
     urlBlobTaming = /** @type {'retain' | 'remove'} */ (
       getenv('LOCKDOWN_URL_BLOB_TAMING', 'retain', ['remove'])
     ),
+    foreignUrlTaming = /** @type {'wrap' | 'omit'} */ (
+      getenv('LOCKDOWN_FOREIGN_URL_TAMING', 'wrap', ['omit'])
+    ),
     dateTaming, // deprecated
     mathTaming, // deprecated
     ...extraOptions
@@ -343,6 +349,24 @@ export const repairIntrinsics = (options = {}) => {
    */
 
   tameDomains(domainTaming);
+
+  // A host may install `URL` or `URLSearchParams` from another realm, as when
+  // a test runner copies Node.js's into a `node:vm` context
+  // (https://github.com/nodejs/node/issues/28823). By default lockdown
+  // replaces the pair with wrappers of this realm that delegate to the
+  // host's, so that the rest of lockdown samples, tames and hardens only
+  // objects of this realm. With `foreignUrlTaming: 'omit'`, or when the
+  // wrappers cannot be installed, lockdown treats each such constructor as
+  // absent and leaves the global binding as the host made it.
+  if (foreignUrlTaming === 'wrap') {
+    wrapForeignUrlConstructors(globalThis);
+  }
+  const foreignHostConstructorNames = getForeignHostConstructorNames();
+  if (foreignHostConstructorNames.length > 0) {
+    warn(
+      `SES Omitting ${q(foreignHostConstructorNames)} from the intrinsics and from compartments: the host provides them from another realm, as in a node:vm context (https://github.com/nodejs/node/issues/28823). Endow a same-realm implementation to compartments that need them.`,
+    );
+  }
 
   // Replace Function.prototype.toString with one that recognizes
   // shimmed functions as honorary native functions.
@@ -577,7 +601,11 @@ export const repairIntrinsics = (options = {}) => {
 
     // Harden Symbol and properties for initialGlobalPropertyNames in the host realm
     for (const prop of getOwnPropertyNames(initialGlobalPropertyNames)) {
-      toHarden.globals[prop] = globalThis[prop];
+      // A host constructor from another realm stays as the host left it:
+      // hardening it would freeze that other realm's intrinsics.
+      if (!arrayIncludes(foreignHostConstructorNames, prop)) {
+        toHarden.globals[prop] = globalThis[prop];
+      }
     }
 
     tamedHarden(toHarden);
