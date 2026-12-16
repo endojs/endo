@@ -1,4 +1,6 @@
 // @ts-nocheck
+import '@endo/marshal/tools/prepare-unicode-code-point-order.js';
+
 import harden from '@endo/harden';
 
 import test from '@endo/ses-ava/test.js';
