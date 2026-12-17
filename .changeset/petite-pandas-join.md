@@ -15,7 +15,7 @@ Makes some tests less sensitive to actual environment variable settings.
   ```sh
   ENDO_RANK_STRINGS=error-if-order-choice-matters
   ```
-  then this test would inappropriately fail when asked to compare two strings that would compare differently under `'unicode-code-point-order'` vs `'utf16-code-unit-order'`. With this change, the test does not honor this environment variable setting, instead always using `'unicode-code-point-order'`. We extend this insensitivity to `opyBad.test.js`, `copyMap.test.js`, and `rankCover.test.js`, even though we had not observed this failure on those. For all these files, this change also makes them insensitive to
+  then this test would inappropriately fail when asked to compare two strings that would compare differently under `'unicode-code-point-order'` vs `'utf16-code-unit-order'`. With this change, the test does not honor this environment variable setting, instead always using `'unicode-code-point-order'`. We extend this insensitivity to `copyBad.test.js`, `copyMap.test.js`, and `rankCover.test.js`, even though we had not observed this failure on those. For all these files, this change also makes them insensitive to
   ```sh
   ONLY_WELL_FORMED_STRINGS_PASSABLE=enabled
   ```
