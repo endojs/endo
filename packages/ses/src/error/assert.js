@@ -412,10 +412,7 @@ const makeError = (
   const messageString = getMessageString(hiddenDetails);
   // const opts = cause && { cause };
   let err;
-  if (
-    typeof AggregateError !== 'undefined' &&
-    errCtor === AggregateError
-  ) {
+  if (typeof AggregateError !== 'undefined' && errCtor === AggregateError) {
     // First arg overridden by `errors` if provided.
     // A `cause` in `options` is overridden by `cause` if provided.
     err = AggregateError([], messageString, options);
@@ -431,10 +428,7 @@ const makeError = (
   } else {
     // A `cause` in `options` is overridden by `cause` if provided.
     const ErrorCtor = /** @type {ErrorConstructor} */ (errCtor);
-    err = ErrorCtor(
-      messageString,
-      options,
-    );
+    err = ErrorCtor(messageString, options);
   }
   if (sanitize) {
     sanitizeError(err);
