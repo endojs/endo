@@ -16,6 +16,7 @@
  *   PipelineLanguage,
  *   RecordFinalizer,
  *   VisitorPassFactory,
+ *   VisitorResultsSpec,
  * } from './types/pipeline.js'
  * @import {FinalPipelineConfig} from './types/internal.js'
  */
@@ -34,7 +35,7 @@ const { entries, fromEntries } = Object;
  *   3. Registry default (`defaultFinalize` for `finalizeRecord`)
  *
  * @template {PipelineLanguage} TLanguage
- * @template {readonly any[]} [TVisitorResults=unknown[]]
+ * @template {VisitorResultsSpec} [TVisitorResults=unknown[]]
  * @param {PipelineLanguageConfig<TLanguage, TVisitorResults>} sharedFields
  * @param {Partial<FinalPipelineLanguageConfig<TLanguage, TVisitorResults>>} perLangExtras
  * @param {RecordFinalizer<TLanguage> | undefined} defaultFinalize
@@ -101,7 +102,7 @@ const mergePerLanguageConfig = (
  * Per-language overrides win over shared values; language registry defaults
  * (e.g. `defaultCjsFinalizeRecord` for CJS) fill in what neither provides.
  *
- * @template {readonly any[]} [TVisitorResults=unknown[]]
+ * @template {VisitorResultsSpec} [TVisitorResults=unknown[]]
  * @param {PipelineConfig<TVisitorResults>} [extras]
  * @returns {FinalPipelineConfig<TVisitorResults>}
  */
