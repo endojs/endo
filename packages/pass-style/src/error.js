@@ -278,7 +278,7 @@ export const confirmRecursivelyPassableErrorOwnPropertyDesc = (
       Array.isArray(value) ||
         (reject && reject`error.errors must be an array: ${value}`);
       // TODO Should use an uncurry of `.every`.
-      // TODO How do ensure that it is a proper CopyArray at the same time?
+      // TODO How to ensure that it is a proper CopyArray at the same time?
       return value.every(e =>
         // eslint-disable-next-line no-use-before-define
         confirmRecursivelyThrowable(e, passStyleOfRecur, reject),
@@ -307,6 +307,7 @@ export const confirmRecursivelyThrowable = (
   reject,
 ) => {
   if (!confirmErrorLike(candidate, reject)) {
+    // BUG many non-errors are throwable
     return false;
   }
   const proto = getPrototypeOf(candidate);

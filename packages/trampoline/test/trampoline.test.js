@@ -1,5 +1,5 @@
 /**
- * These tests are based on example code written by @naugtur
+ * These tests are based on example code written by `@naugtur`
  *
  * @module
  */

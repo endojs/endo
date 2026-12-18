@@ -44,7 +44,6 @@ export default function tameUrlConstructor(urlBlobTaming = 'retain') {
   // (so instances get real internal slots) and shares the host prototype
   // (so `instanceof URL` holds across the compartment boundary). The blob
   // static methods are simply never installed on it.
-  // eslint-disable-next-line no-shadow
   const SharedURL = function URL(...rest) {
     if (new.target === undefined) {
       // `URL` is not callable as a plain function on any host either.

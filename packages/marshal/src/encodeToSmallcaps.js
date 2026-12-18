@@ -65,7 +65,7 @@ const DASH = '-'.charCodeAt(0);
  *  * `#Infinity`
  *  * `#-Infinity`
  *
- * and for property names analogous to capdata @qclass:
+ * and for property names analogous to capdata `@qclass`:
  *  * `#tag`
  *  * `#error`
  *

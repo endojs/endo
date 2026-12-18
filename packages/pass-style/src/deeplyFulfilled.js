@@ -16,7 +16,7 @@ const { ownKeys } = Reflect;
 const { fromEntries } = Object;
 
 /**
- * Currently copied from @agoric/internal utils.js.
+ * Currently copied from `@agoric/internal utils.js`.
  * TODO Should migrate here and then, if needed, reexported there.
  *
  * @template T
@@ -26,14 +26,14 @@ const { fromEntries } = Object;
  */
 
 /**
- * Currently copied from @agoric/internal utils.js.
+ * Currently copied from `@agoric/internal utils.js`.
  * TODO Should migrate here and then, if needed, reexported there.
  *
  * @typedef {(...args: any[]) => any} Callable
  */
 
 /**
- * Currently copied from @agoric/internal utils.js.
+ * Currently copied from `@agoric/internal utils.js`.
  * TODO Should migrate here and then, if needed, reexported there.
  *
  * @template {{}} T
@@ -43,7 +43,7 @@ const { fromEntries } = Object;
  */
 
 /**
- * Currently copied from @agoric/internal utils.js.
+ * Currently copied from `@agoric/internal utils.js`.
  * TODO Should migrate here and then, if needed, reexported there.
  *
  * @template T

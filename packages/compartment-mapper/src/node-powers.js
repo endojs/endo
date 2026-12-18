@@ -246,7 +246,9 @@ const makeWritePowersSloppy = ({ fs, url = undefined }) => {
     try {
       return await fs.promises.writeFile(fileURLToPath(location), data);
     } catch (error) {
-      throw Error(/** @type {Error} */ (error).message);
+      throw Error(/** @type {Error} */ (error).message, {
+        cause: error,
+      });
     }
   };
 

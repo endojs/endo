@@ -221,6 +221,15 @@ export type DetailsToken = Record<any, never>;
  */
 export type Details = string | DetailsToken;
 
+/**
+ * At the time of this writing, my local TypeScript's `ErrorOptions` type
+ * only has `cause`, not `code`.
+ */
+export interface ErrorOptionsWithCode {
+  cause?: unknown;
+  code?: unknown;
+}
+
 export interface AssertMakeErrorOptions {
   /**
    * Does not affect the error.name property. That remains determined by
@@ -250,7 +259,7 @@ export interface AssertMakeErrorOptions {
    * both as `options.cause` and `properties.cause`, the latter will override
    * the former.
    */
-  options?: ErrorOptions;
+  options?: ErrorOptionsWithCode;
 
   /**
    * Extra properties to be added to the error after `sanitizeError` and
@@ -270,6 +279,13 @@ export interface AssertMakeErrorOptions {
   cause?: Error;
 
   /**
+   * The error code to assign to the error.
+   *
+   * @deprecated Should be provided in `properties` or `options`
+   */
+  code?: string;
+
+  /**
    * Normally only used when the ErrorConstuctor is `AggregateError`, to
    * represent the set of prior errors aggregated together in this error,
    * typically by `Promise.any`. But `makeError` allows it on any error.
@@ -279,11 +295,6 @@ export interface AssertMakeErrorOptions {
    * @deprecated Should be provided in `properties`
    */
   errors?: Error[];
-
-  /**
-   * The error code to assign to the error.
-   */
-  code?: string;
 }
 
 // TODO inline overloading

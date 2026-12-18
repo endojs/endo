@@ -35,7 +35,7 @@ import { assertPassableString } from './string.js';
 /** @import {PassStyleOf} from './types.js' */
 
 const { ownKeys } = Reflect;
-const { isFrozen, getOwnPropertyDescriptors, values } = Object;
+const { isFrozen, values } = Object;
 
 /**
  * @template {Record<PassStyle, PassStyleHelper>} HelpersRecord
@@ -277,19 +277,6 @@ export const isPassable = specimen => {
 hideAndHardenFunction(isPassable);
 
 /**
- * @param {string} name
- * @param {PropertyDescriptor} desc
- * @returns {boolean}
- */
-const isPassableErrorPropertyDesc = (name, desc) =>
-  confirmRecursivelyPassableErrorOwnPropertyDesc(
-    name,
-    desc,
-    passStyleOf,
-    false,
-  );
-
-/**
  * After hardening, if `err` is a passable error, return it.
  *
  * Otherwise, return a new passable error that propagates the diagnostic
@@ -308,40 +295,9 @@ export const toPassableError = err => {
     return err;
   }
   const { name, message } = err;
-  const {
-    cause: causeDesc,
-    errors: errorsDesc,
-    error: errorDesc,
-    suppressed: suppressedDesc,
-  } = getOwnPropertyDescriptors(err);
-  let cause;
-  let errors;
-  let error;
-  let suppressed;
-  if (causeDesc && isPassableErrorPropertyDesc('cause', causeDesc)) {
-    cause = causeDesc.value;
-  }
-  if (errorsDesc && isPassableErrorPropertyDesc('errors', errorsDesc)) {
-    errors = errorsDesc.value;
-  }
-  if (errorDesc && isPassableErrorPropertyDesc('error', errorDesc)) {
-    error = errorDesc.value;
-  }
-  if (
-    suppressedDesc &&
-    isPassableErrorPropertyDesc('suppressed', suppressedDesc)
-  ) {
-    suppressed = suppressedDesc.value;
-  }
 
   const errConstructor = getErrorConstructor(`${name}`) || Error;
-  const newError = makeError(`${message}`, errConstructor, {
-    // @ts-ignore Assuming cause is Error | undefined
-    cause,
-    errors,
-    error,
-    suppressed,
-  });
+  const newError = makeError(`${message}`, errConstructor, {});
   // Still needed, because `makeError` only does a shallow freeze.
   harden(newError);
   // Even the cleaned up error copy, if sent to the console, should

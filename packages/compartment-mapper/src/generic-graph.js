@@ -96,8 +96,8 @@ const relax = ({ paths, predecessors }, source, target) => {
  * @param {NoInfer<T>} source Source node
  * @param {NoInfer<T>} target Destination node
  * @returns {[T, T, ...T[]]} Nodes from `source` to `target` inclusive
- * @throws If no path is found
- * @throws If the path has less than two nodes
+ * @throws {Error} If no path is found
+ * @throws {Error} If the path has less than two nodes
  */
 const getPath = ({ predecessors }, source, target) => {
   /** @type {T[]} */

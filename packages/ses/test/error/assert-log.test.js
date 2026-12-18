@@ -346,12 +346,12 @@ test('makeError code', t => {
   t.is(/** @type {Error & {code: string}} */ (err).code, 'FOO_ERR');
 });
 
-test('makeError code dropped (non-string)', t => {
+test('makeError code non-string not dropped', t => {
   const err = makeError(X`<${'bar'},${q('baz')}>`, URIError, {
     // @ts-expect-error intentional bad input
     code: 123,
   });
-  t.is(/** @type {Error & {code?: unknown}} */ (err).code, undefined);
+  t.is(/** @type {Error & {code?: unknown}} */ (err).code, 123);
 });
 
 test('assert.quote', t => {

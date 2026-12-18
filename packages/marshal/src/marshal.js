@@ -26,7 +26,7 @@ import {
  * @import {Encoding} from './types.js';
  */
 
-const { defineProperties, hasOwn } = Object;
+const { hasOwn } = Object;
 const { isArray } = Array;
 const { ownKeys } = Reflect;
 
@@ -260,25 +260,12 @@ export const makeMarshal = (
      *   errorId?: string,
      *   message: string,
      *   name: string,
-     *   cause?: unknown,
-     *   errors?: unknown,
-     *   error?: unknown,
-     *   suppressed?: unknown,
      * }} errData
      * @param {(e: unknown) => Passable} decodeRecur
      * @returns {Error}
      */
     const decodeErrorCommon = (errData, decodeRecur) => {
-      const {
-        errorId = undefined,
-        message,
-        name,
-        cause = undefined,
-        errors = undefined,
-        error = undefined,
-        suppressed = undefined,
-        ...rest
-      } = errData;
+      const { errorId = undefined, message, name, ...rest } = errData;
       // See https://github.com/endojs/endo/pull/2052
       // capData does not transform strings. The immediately following calls
       // to `decodeRecur` are for reuse by other encodings that do,
@@ -298,35 +285,14 @@ export const makeMarshal = (
         dErrorId === undefined
           ? `Remote${errConstructor.name}`
           : `Remote${errConstructor.name}(${dErrorId})`;
+      // BUG this does not decodeRecur rest's property names, which is
+      // inconsistent with smallcaps
+      const properties = objectMap(rest, data => decodeRecur(data));
       const options = {
         errorName,
-        sanitize: false,
+        properties,
       };
-      if (cause) {
-        options.cause = decodeRecur(cause);
-      }
-      if (errors) {
-        options.errors = decodeRecur(errors);
-      }
-      if (error) {
-        options.error = decodeRecur(error);
-      }
-      if (suppressed) {
-        options.suppressed = decodeRecur(suppressed);
-      }
       const rawError = makeError(dMessage, errConstructor, options);
-      // Note that this does not decodeRecur rest's property names.
-      // This would be inconsistent with smallcaps' expected handling,
-      // but is fine here since it is only used for `annotateError`,
-      // which is for diagnostic info that is otherwise unobservable.
-      const descs = objectMap(rest, data => ({
-        value: decodeRecur(data),
-        writable: false,
-        enumerable: false,
-        configurable: false,
-      }));
-      defineProperties(rawError, descs);
-      harden(rawError);
       return toPassableError(rawError);
     };
 

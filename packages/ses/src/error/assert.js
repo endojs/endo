@@ -39,7 +39,7 @@ import {
   SuppressedError,
   getOwnPropertyDescriptors,
   ownKeys,
-  hasOwn,
+  fromEntries,
 } from '../commons.js';
 import { an, bestEffortStringify } from './stringify-utils.js';
 import './types.js';
@@ -56,8 +56,8 @@ import { makeNoteLogArgsArrayKit } from './note-log-args.js';
  *   DetailsToken,
  *   MakeAssert,
  *   Details,
- *   GenericErrorConstructor,
- *   AssertMakeErrorOptions} from '../../types.js';
+ *   GenericErrorConstructor
+ * } from '../../types.js';
  * @import {LogArgs, NoteCallback, LoggedErrorHandler} from './internal-types.js';
  */
 
@@ -315,49 +315,50 @@ const expectedErrorOwnProps = freeze({
  *     added by the host are data
  *     properties, converting accessor properties to data properties as needed,
  *     such as `stack` on v8 (Chrome, Brave, Edge?)
- *   - `sanitizeError` will freeze the error, preventing any correct engine from
- *     adding or
- *     altering any of the error's own properties once `sanitizeError` is done.
+ *   - `sanitizeError` itself will NOT freeze the error, enabling the
+ *     caller (`makeError`) to do further initialization. In this case, the
+ *     caller must then freeze the error before returning it.
  *
- * However, `sanitizeError` will not, for example, `harden`
- * (i.e., deeply freeze)
- * or ensure that the `cause`, `errors`, `error`, or `suppressed` properties
- * satisfy the `Passable` constraints.
+ * However, `sanitizeError` will not ensure that the `cause`, `errors`,
+ * `error`, `suppressed`, or `code` properties satisfy the `Passable` constraints.
  * The purpose of `sanitizeError` is only to protect against
  * mischief the host may have already added to the error as created,
  * not to ensure that the error is actually Passable. For that,
  * see `toPassableError` in `@endo/pass-style`.
  *
- * @param {Error} error
+ * @param {Error} err
  */
-export const sanitizeError = error => {
-  const descs = getOwnPropertyDescriptors(error);
+const sanitizeError = err => {
+  const descs = getOwnPropertyDescriptors(err);
   let needNote = false;
   const droppedNote = {};
 
   for (const name of ownKeys(descs)) {
     if (expectedErrorOwnProps[name]) {
-      // @ts-expect-error TS still confused by symbols as property names
-      const desc = descs[name];
-      if (desc && hasOwn(desc, 'get')) {
-        defineProperty(error, name, {
-          // invoke the getter to convert to data property
-          value: error[name],
-        });
-      }
+      defineProperty(err, name, {
+        // invoke the getter if needed to convert to data property
+        value: err[name],
+        writable: true, // standard, until caller freezes
+        enumerable: false, // standard
+        configurable: true, // standard, until caller freezes
+      });
     } else {
       needNote = true;
       defineProperty(droppedNote, name, {
         // invoke the getter if needed to convert to data property
-        value: error[name],
+        value: err[name],
+        writable: false, // about to freeze anyway
+        enumerable: true, // more convenient
+        configurable: false, // about to freeze anyway
       });
-      delete error[name];
+      delete err[name];
     }
   }
   if (needNote) {
+    freeze(droppedNote);
     // eslint-disable-next-line no-use-before-define
     note(
-      error,
+      err,
       redactedDetails`originally with properties ${quote(droppedNote)}`,
     );
   }
@@ -372,22 +373,26 @@ const makeError = (
   {
     errorName = undefined,
     sanitize = true,
-    code = undefined,
-    options = undefined,
+    options = {},
     properties = {},
 
-    cause = undefined, // Deprecated. Should be provided in `properties`
-    errors = undefined, // Deprecated. Should be provided in `properties`
+    // Deprecated. Should be provided in `properties` or options
+    cause = undefined,
+    // Deprecated. Should be provided in `properties` or options
+    code = undefined,
+
+    // Deprecated. Should be provided in `properties`
+    errors = undefined,
   } = {},
 ) => {
   // The first two parameters above cannot be inferred unless this is rewritten
   // as a function declaration using an @overload tag. This is a workaround so
   // that we at least have type-safety within the function body.
   //
-  // Note that due to the overload of AssertionUtilities['makeError'], strict
-  // Note that due to the overload of AssertionUtilities['makeError'], Typescript's so-called "strict
-  // mode" will complain if default parameters are provided in the method
-  // signature. The below workaround (optDetails -> details; errConstructor ->
+  // Note that due to the overload of AssertionUtilities['makeError'],
+  // Typescript's so-called "strict mode" will complain if default parameters
+  // are provided in the method signature.
+  // The workaround below (optDetails -> details; errConstructor ->
   // errCtor) is functionally equivalent but allows us to use type assertions to
   // workaround the issue with TypeScript's so-called "strict mode".
   let details = /** @type {Details} */ (
@@ -399,36 +404,29 @@ const makeError = (
   const errCtor = /** @type {GenericErrorConstructor} */ (
     errConstructor ?? globalThis.Error
   );
-  // Promote string-valued `optDetails` into a minimal DetailsParts
-  // consisting of that string as the sole literal part with no substitutions.
   if (typeof details === 'string') {
+    // Promote string-valued `optDetails` into a minimal `DetailsToken`
+    // consisting of that string as the sole literal part with no substitutions.
     details = redactedDetails([details]);
   }
   const hiddenDetails = weakmapGet(hiddenDetailsMap, details);
   if (hiddenDetails === undefined) {
     throw TypeError(`unrecognized details ${quote(details)}`);
   }
-  // The messageString is overridden by `message` if provided.
   const messageString = getMessageString(hiddenDetails);
-  // const opts = cause && { cause };
   let err;
   if (typeof AggregateError !== 'undefined' && errCtor === AggregateError) {
     // First arg overridden by `errors` if provided.
-    // A `cause` in `options` is overridden by `cause` if provided.
-    err = AggregateError([], messageString, options);
+    err = AggregateError([], messageString);
   } else if (
     typeof SuppressedError !== 'undefined' &&
     errCtor === SuppressedError
   ) {
     // First two args overridden by `error` and `suppressed` if provided.
-    // Bizarrely, `SuppressedError` has no options argument and therefore
-    // no direct way to endow it with a `cause`. Nevertheless,
-    // it will be given a `cause` if provided.
     err = SuppressedError(undefined, undefined, messageString);
   } else {
-    // A `cause` in `options` is overridden by `cause` if provided.
     const ErrorCtor = /** @type {ErrorConstructor} */ (errCtor);
-    err = ErrorCtor(messageString, options);
+    err = ErrorCtor(messageString);
   }
   if (sanitize) {
     sanitizeError(err);
@@ -439,18 +437,25 @@ const makeError = (
     tagError(err, errorName);
   }
 
-  // TODO This silently drops non-enumerable properties. Do we care?
+  const enumerableProps = props =>
+    fromEntries(arrayMap(ownKeys(props), k => [k, props[k]]));
+
+  // TODO This silently prioritizes conflicts rather than flagging them.
+  // Do we care?
   /** @type {object} */
-  const props = { ...properties };
-  if (cause !== undefined) {
-    props.cause = cause;
-  }
-  if (errors !== undefined) {
-    props.errors = errors;
-  }
+  const props = {
+    ...(cause ? { cause } : {}),
+    ...(code ? { code } : {}),
+    ...(errors ? { errors } : {}),
+    ...enumerableProps(properties),
+    ...enumerableProps(options),
+  };
   for (const name of ownKeys(props)) {
     defineProperty(err, name, {
       value: props[name],
+      writable: true, // standard, until possible freezes
+      enumerable: false, // standard
+      configurable: true, // standard, until possible freezes
     });
   }
   if (sanitize) {
@@ -485,7 +490,7 @@ const { addLogArgs: addNoteLogArgs, takeLogArgsArray: takeAllNoteLogArgs } =
 const hiddenNoteCallbacks = new WeakMap();
 
 /** @type {AssertionUtilities['note']} */
-const note = (error, detailsNote) => {
+const note = (err, detailsNote) => {
   // Promote string-valued `detailsNote` into a minimal DetailsParts consisting
   // of that string as the sole literal part with no substitutions.
   if (typeof detailsNote === 'string') {
@@ -496,13 +501,13 @@ const note = (error, detailsNote) => {
     throw TypeError(`unrecognized details ${quote(detailsNote)}`);
   }
   const logArgs = getLogArgs(hiddenDetails);
-  const callbacks = weakmapGet(hiddenNoteCallbacks, error);
+  const callbacks = weakmapGet(hiddenNoteCallbacks, err);
   if (callbacks !== undefined) {
     for (const callback of callbacks) {
-      callback(error, logArgs);
+      callback(err, logArgs);
     }
   } else {
-    addNoteLogArgs(error, logArgs);
+    addNoteLogArgs(err, logArgs);
   }
 };
 freeze(note);
@@ -512,14 +517,14 @@ freeze(note);
  * The start compartment normally has a privileged `globalThis.getStackString`
  * which should be preferred if present.
  *
- * @param {Error} error
+ * @param {Error} err
  * @returns {string}
  */
-const defaultGetStackString = error => {
-  if (!('stack' in error)) {
+const defaultGetStackString = err => {
+  if (!('stack' in err)) {
     return '';
   }
-  const stackString = `${error.stack}`;
+  const stackString = `${err.stack}`;
   const pos = stringIndexOf(stackString, '\n');
   if (stringStartsWith(stackString, ' ') || pos === -1) {
     return stackString;
@@ -530,24 +535,24 @@ const defaultGetStackString = error => {
 /** @type {LoggedErrorHandler} */
 const loggedErrorHandler = {
   getStackString: globalThis.getStackString || defaultGetStackString,
-  tagError: error => tagError(error),
+  tagError: err => tagError(err),
   resetErrorTagNum: () => {
     errorTagNum = 0;
   },
-  getMessageLogArgs: error => weakmapGet(hiddenMessageLogArgs, error),
-  takeMessageLogArgs: error => {
-    const logArgs = weakmapGet(hiddenMessageLogArgs, error);
-    weakmapDelete(hiddenMessageLogArgs, error);
+  getMessageLogArgs: err => weakmapGet(hiddenMessageLogArgs, err),
+  takeMessageLogArgs: err => {
+    const logArgs = weakmapGet(hiddenMessageLogArgs, err);
+    weakmapDelete(hiddenMessageLogArgs, err);
     return logArgs;
   },
-  takeNoteLogArgsArray: (error, callback) => {
-    const logArgsArray = takeAllNoteLogArgs(error);
+  takeNoteLogArgsArray: (err, callback) => {
+    const logArgsArray = takeAllNoteLogArgs(err);
     if (callback !== undefined) {
-      const callbacks = weakmapGet(hiddenNoteCallbacks, error);
+      const callbacks = weakmapGet(hiddenNoteCallbacks, err);
       if (callbacks) {
         arrayPush(callbacks, callback);
       } else {
-        weakmapSet(hiddenNoteCallbacks, error, [callback]);
+        weakmapSet(hiddenNoteCallbacks, err, [callback]);
       }
     }
     return logArgsArray || [];

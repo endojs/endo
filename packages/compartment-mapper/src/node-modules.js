@@ -1196,7 +1196,7 @@ const makeLanguageOptions = ({
  * @param {Graph} graph Graph
  * @param {Node} entryNode Entry node of the grpah
  * @param {SomePolicy} [policy]
- * @throws If there's already a `Node` in `graph` for the "attenuators"
+ * @throws {Error} If there's already a `Node` in `graph` for the "attenuators"
  * Compartment
  * @returns {void}
  */

@@ -19,7 +19,7 @@
  *      - repository.type     matches skel
  *      - repository.url      matches skel
  *      - repository.directory == "packages/<dir>"
- *      - name                ends with "/<dir>" (after the @endo scope)
+ *      - name                ends with "/<dir>" (after the `@endo` scope)
  *                            or equals "<dir>" for unscoped historical names
  *      - bugs.url            matches skel
  *      - publishConfig.access == "public" (only for packages whose

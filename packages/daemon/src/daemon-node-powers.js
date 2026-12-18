@@ -429,6 +429,9 @@ export const makeDaemonicPersistencePowers = (
       } catch (error) {
         throw new TypeError(
           `Corrupt description for reference in file ${formulaPath}: ${/** @type {Error} */ (error).message}`,
+          {
+            cause: error,
+          },
         );
       }
     })();

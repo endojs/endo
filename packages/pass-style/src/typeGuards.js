@@ -8,7 +8,7 @@ import { passStyleOf } from './passStyleOf.js';
 
 /**
  * Check whether the argument is a pass-by-copy array, AKA a "copyArray"
- * in @endo/marshal terms
+ * in `@endo/marshal` terms
  *
  * @param {any} arr
  * @returns {arr is CopyArray<any>}
@@ -18,7 +18,7 @@ hideAndHardenFunction(isCopyArray);
 
 /**
  * Check whether the argument is a pass-by-copy binary data, AKA a "byteArray"
- * in @endo/marshal terms
+ * in `@endo/marshal` terms
  *
  * @param {Passable} arr
  * @returns {arr is ByteArray}
@@ -28,7 +28,7 @@ hideAndHardenFunction(isByteArray);
 
 /**
  * Check whether the argument is a pass-by-copy record, AKA a
- * "copyRecord" in @endo/marshal terms
+ * "copyRecord" in `@endo/marshal` terms
  *
  * @param {any} record
  * @returns {record is CopyRecord<any>}

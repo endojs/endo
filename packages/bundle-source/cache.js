@@ -48,6 +48,8 @@ export const makeBundleCache = (wr, cwd, readPowers, opts) => {
       return JSON.parse(metaText);
     } catch (error) {
       if (error instanceof SyntaxError) {
+        // we do include the causing error in the redacted message
+        // eslint-disable-next-line preserve-caught-error
         throw SyntaxError(`Cannot parse JSON from ${targetName}, ${error}`);
       }
       throw error;
