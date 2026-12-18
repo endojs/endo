@@ -40,15 +40,17 @@ Presets:
   lint          Run the CI lint job.
   test22        Run the CI test job for Node 22 on Ubuntu.
   test24        Run the CI test job for Node 24 on Ubuntu.
+  test26        Run the CI test job for Node 26 on Ubuntu.
   cover         Run the CI coverage job.
   test262-22    Run the CI test262 job for Node 22 on Ubuntu.
   test262-24    Run the CI test262 job for Node 24 on Ubuntu.
+  test262-26    Run the CI test262 job for Node 26 on Ubuntu.
   test-hermes   Run the CI Hermes smoke-test job.
   depcheck      Run the dependency-cycle workflow.
   zizmor        Run the workflow security audit.
   ci-core       Run these practical local CI presets in sequence:
-                lint, test22, test24, cover, test262-22, test262-24,
-                test-hermes, depcheck.
+                lint, test22, test24, test26, cover, test262-22, test262-24,
+                test262-26, test-hermes, depcheck.
                 Excludes zizmor because it fetches a nested CodeQL action and
                 may hang.
   ci-heavy      Run these expensive or more environment-sensitive CI jobs in
@@ -117,6 +119,10 @@ case "${1:-}" in
     shift
     set -- --job test --matrix node-version:24.x --matrix platform:ubuntu-latest "$@"
     ;;
+  test26)
+    shift
+    set -- --job test --matrix node-version:26.x --matrix platform:ubuntu-latest "$@"
+    ;;
   cover)
     shift
     set -- --job cover "$@"
@@ -128,6 +134,10 @@ case "${1:-}" in
   test262-24)
     shift
     set -- --job test262 --matrix node-version:24.x --matrix platform:ubuntu-latest "$@"
+    ;;
+  test262-26)
+    shift
+    set -- --job test262 --matrix node-version:26.x --matrix platform:ubuntu-latest "$@"
     ;;
   test-hermes)
     shift
@@ -147,7 +157,7 @@ case "${1:-}" in
     ;;
   ci-core)
     shift
-    run_suite lint test22 test24 cover test262-22 test262-24 test-hermes depcheck
+    run_suite lint test22 test24 test26 cover test262-22 test262-24 test262-26 test-hermes depcheck
     ;;
   ci-heavy)
     shift
