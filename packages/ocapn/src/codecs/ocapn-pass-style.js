@@ -40,6 +40,9 @@ export const ocapnPassStyleOf = value => {
   } catch (error) {
     throw Error(
       `Unexpected value ${value} for OcapnPassable: ${/** @type {Error} */ (error).message}`,
+      {
+        cause: error,
+      },
     );
   }
 };

@@ -40,7 +40,7 @@ export * from './src/types.js';
 export * from '@endo/pass-style';
 
 /**
- * @deprecated Import deeplyFulfilled directly from @endo/pass-style.
+ * @deprecated Import deeplyFulfilled directly from `@endo/pass-style`.
  * The re-export here is just for compat with old importers
  */
 

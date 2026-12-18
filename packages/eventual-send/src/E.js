@@ -305,7 +305,9 @@ export default makeE;
 
 /**
  * The awaited return type of a function.
- * For the eventual result of an E call, @see {EResult} or @see {ECallableReturn}
+ * For the eventual result of an E call,
+ * @see {EResult} or
+ * @see {ECallableReturn}
  *
  * @template {(...args: any[]) => any} T
  * @typedef {T extends (...args: any[]) => infer R ? Awaited<R> : never} EReturn
@@ -338,7 +340,7 @@ export default makeE;
  */
 
 /**
- * The @see {EResult} return type of a remote function.
+ * @see {EResult} return type of a remote function.
  *
  * @template {(...args: any[]) => any} T
  * @typedef {(

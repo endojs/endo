@@ -323,7 +323,7 @@ export const digestCompartmentMap = (
       `Invalid compartment map; ${JSON.stringify(
         digestCompartmentMap,
       )}:\n${error.message}`,
-      { cause: error },
+      { cause: err },
     );
   }
 

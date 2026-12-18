@@ -15,6 +15,8 @@ export const parseLocatedJson = (source, location) => {
     return JSON.parse(source);
   } catch (error) {
     if (error instanceof SyntaxError) {
+      // we do include the causing error in the redacted message
+      // eslint-disable-next-line preserve-caught-error
       throw SyntaxError(`Cannot parse JSON from ${q(location)}, ${error}`);
     }
     throw error;

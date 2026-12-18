@@ -3,7 +3,7 @@
 
 /**
  * Regression tests for the migrated flat config.  Asserts that:
- *   - @stylistic formatting rules survive eslint-config-prettier v10.
+ *   - `@stylistic` formatting rules survive eslint-config-prettier v10.
  *   - Core ESLint formatting rules (quotes, indent) are turned off by prettier.
  *   - Representative logic rules from the inlined airbnb-base rules are active.
  *   - eslint:recommended rules are present in flat/recommended.

@@ -16,8 +16,10 @@ import { CopyRecordHelper } from './copyRecord.js';
 import { TaggedHelper } from './tagged.js';
 import {
   ErrorHelper,
-  confirmRecursivelyPassableError,
-  confirmRecursivelyPassableErrorPropertyDesc,
+  // confirmRecursivelyPassableError,
+  // confirmRecursivelyPassableErrorPropertyDesc,
+  confirmRecursivelyPassableErrorOwnPropertyDesc,
+  confirmRecursivelyThrowable,
   getErrorConstructor,
   isErrorLike,
 } from './error.js';
@@ -33,7 +35,7 @@ import { assertPassableString } from './string.js';
 /** @import {PassStyleOf} from './types.js' */
 
 const { ownKeys } = Reflect;
-const { isFrozen, getOwnPropertyDescriptors, values } = Object;
+const { isFrozen, values } = Object;
 
 /**
  * @template {Record<PassStyle, PassStyleHelper>} HelpersRecord
@@ -211,7 +213,7 @@ const makePassStyleOf = passStyleHelpers => {
 
     return passStyleOfRecur(passable);
   };
-  return harden(passStyleOf);
+  return hideAndHardenFunction(passStyleOf);
 };
 
 export const PassStyleOfEndowmentSymbol = Symbol.for('@endo passStyleOf');
@@ -252,7 +254,7 @@ hideAndHardenFunction(assertPassable);
  * returns a string. This returns `false` iff `passStyleOf(specimen)` throws.
  * Under no normal circumstance should `isPassable(specimen)` throw.
  *
- * TODO Deprecate and ultimately delete @agoric/base-zone's `isPassable' in
+ * TODO Deprecate and ultimately delete `@agoric/base-zone`'s `isPassable' in
  * favor of this one.
  * See https://github.com/endojs/endo/issues/2096
  *
@@ -275,14 +277,6 @@ export const isPassable = specimen => {
 hideAndHardenFunction(isPassable);
 
 /**
- * @param {string} name
- * @param {PropertyDescriptor} desc
- * @returns {boolean}
- */
-const isPassableErrorPropertyDesc = (name, desc) =>
-  confirmRecursivelyPassableErrorPropertyDesc(name, desc, passStyleOf, false);
-
-/**
  * After hardening, if `err` is a passable error, return it.
  *
  * Otherwise, return a new passable error that propagates the diagnostic
@@ -297,27 +291,13 @@ const isPassableErrorPropertyDesc = (name, desc) =>
  */
 export const toPassableError = err => {
   harden(err);
-  if (confirmRecursivelyPassableError(err, passStyleOf, false)) {
+  if (confirmRecursivelyThrowable(err, passStyleOf, false)) {
     return err;
   }
   const { name, message } = err;
-  const { cause: causeDesc, errors: errorsDesc } =
-    getOwnPropertyDescriptors(err);
-  let cause;
-  let errors;
-  if (causeDesc && isPassableErrorPropertyDesc('cause', causeDesc)) {
-    cause = causeDesc.value;
-  }
-  if (errorsDesc && isPassableErrorPropertyDesc('errors', errorsDesc)) {
-    errors = errorsDesc.value;
-  }
 
   const errConstructor = getErrorConstructor(`${name}`) || Error;
-  const newError = makeError(`${message}`, errConstructor, {
-    // @ts-ignore Assuming cause is Error | undefined
-    cause,
-    errors,
-  });
+  const newError = makeError(`${message}`, errConstructor, {});
   // Still needed, because `makeError` only does a shallow freeze.
   harden(newError);
   // Even the cleaned up error copy, if sent to the console, should

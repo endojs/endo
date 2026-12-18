@@ -221,6 +221,15 @@ export type DetailsToken = Record<any, never>;
  */
 export type Details = string | DetailsToken;
 
+/**
+ * At the time of this writing, my local TypeScript's `ErrorOptions` type
+ * only has `cause`, not `code`.
+ */
+export interface ErrorOptionsWithCode {
+  cause?: unknown;
+  code?: unknown;
+}
+
 export interface AssertMakeErrorOptions {
   /**
    * Does not affect the error.name property. That remains determined by
@@ -230,22 +239,6 @@ export interface AssertMakeErrorOptions {
   errorName?: string;
 
   /**
-   * Discloses the error that caused this one, typically from a lower
-   * layer of abstraction. This is represented by a public `cause` data property
-   * on the error, not a hidden annotation.
-   */
-  cause?: Error;
-
-  /**
-   * Normally only used when the ErrorConstuctor is `AggregateError`, to
-   * represent the set of prior errors aggregated together in this error,
-   * typically by `Promise.any`. But `makeError` allows it on any error.
-   * This is represented by a public `errors` data property on the error,
-   * not a hidden annotation.
-   */
-  errors?: Error[];
-
-  /**
    * Defaults to true. If true, `makeError` will apply `sanitizeError`
    * to the error before returning it. See the comments on
    * {@link sanitizeError}.
@@ -253,9 +246,55 @@ export interface AssertMakeErrorOptions {
   sanitize?: boolean;
 
   /**
+   * Options to be passed as the `options` argument to the error constructor.
+   * Bizarrely, the `SuppressedError` constructor has no options argument.
+   * Thus, if the constructor is `SuppressedError` and a non-empty
+   * `options` argument is present, we would normally report this inconsistency
+   * as an error. However, we do not, because the original `SuppressedError`
+   * we're trying to report likely has more relevant diagnostics than an
+   * error that happens in the attempt to report this error.
+   *
+   * For those error constructors that do take an `options` argument,
+   * currently the only defined option is `cause`. If `cause` is provided
+   * both as `options.cause` and `properties.cause`, the latter will override
+   * the former.
+   */
+  options?: ErrorOptionsWithCode;
+
+  /**
+   * Extra properties to be added to the error after `sanitizeError` and
+   * before freezing. Only the value of the properties are added, not
+   * the descriptor. IOW, if any property is an accessor, the getter is
+   * called to get the value, which is used to make a data property.
+   */
+  properties?: object;
+
+  /**
+   * Discloses the error that caused this one, typically from a lower
+   * layer of abstraction. This is represented by a public `cause` data property
+   * on the error, not a hidden annotation.
+   *
+   * @deprecated Should be provided in `properties` or `options`
+   */
+  cause?: Error;
+
+  /**
    * The error code to assign to the error.
+   *
+   * @deprecated Should be provided in `properties` or `options`
    */
   code?: string;
+
+  /**
+   * Normally only used when the ErrorConstuctor is `AggregateError`, to
+   * represent the set of prior errors aggregated together in this error,
+   * typically by `Promise.any`. But `makeError` allows it on any error.
+   * This is represented by a public `errors` data property on the error,
+   * not a hidden annotation.
+   *
+   * @deprecated Should be provided in `properties`
+   */
+  errors?: Error[];
 }
 
 // TODO inline overloading
@@ -321,7 +360,8 @@ export type AssertTypeof = AssertTypeofBigint &
  */
 export type GenericErrorConstructor =
   | ErrorConstructor
-  | AggregateErrorConstructor;
+  | AggregateErrorConstructor
+  | SuppressedErrorConstructor;
 
 /**
  * To make an `assert` which terminates some larger unit of computation

@@ -1,4 +1,3 @@
-/* eslint-disable  */
 import { expectType } from 'tsd';
 import { type BundleSourceResult } from '../src/types.js';
 
