@@ -325,3 +325,78 @@ test('harden depends on invariant: typed arrays cannot have integer expandos', t
     });
   });
 });
+
+// https://github.com/endojs/endo/issues/3402
+for (const kind of ['getter', 'setter', 'getter and setter']) {
+  test(`harden a typed array with an own accessor expando (${kind})`, t => {
+    const h = makeHardener();
+    const a = new Uint8Array(2);
+    const getter =
+      kind === 'setter'
+        ? undefined
+        : function get() {
+            return 'x';
+          };
+    const setter = kind === 'getter' ? undefined : function set(_value) {};
+    for (const fn of [getter, setter]) {
+      if (fn !== undefined) {
+        fn.extra = { deep: {} };
+      }
+    }
+    Object.defineProperty(a, 'x', {
+      get: getter,
+      set: setter,
+      enumerable: true,
+      configurable: true,
+    });
+    Object.defineProperty(a, 'data', {
+      value: { deep: {} },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+
+    t.is(h(a), a, 'harden() must return typed array input');
+    t.false(Object.isExtensible(a), 'typed array is non-extensible');
+    t.deepEqual(Reflect.ownKeys(a), ['0', '1', 'x', 'data']);
+
+    const accessor = Object.getOwnPropertyDescriptor(a, 'x');
+    t.deepEqual(
+      accessor,
+      { get: getter, set: setter, enumerable: true, configurable: false },
+      'accessor expando stays an accessor and becomes non-configurable',
+    );
+    for (const fn of [getter, setter]) {
+      if (fn !== undefined) {
+        t.true(Object.isFrozen(fn), `accessor ${fn.name} is frozen`);
+        t.true(Object.isFrozen(fn.extra), `accessor ${fn.name} is hardened`);
+        t.true(
+          Object.isFrozen(fn.extra.deep),
+          `accessor ${fn.name} is deeply hardened`,
+        );
+      }
+    }
+
+    const data = Object.getOwnPropertyDescriptor(a, 'data');
+    t.like(
+      data,
+      { writable: false, enumerable: true, configurable: false },
+      'data expando becomes non-writable and non-configurable',
+    );
+    t.true(Object.isFrozen(data.value), 'data expando value is frozen');
+    t.true(
+      Object.isFrozen(data.value.deep),
+      'data expando value is deeply frozen',
+    );
+
+    // Index elements remain writable, as for any hardened typed array.
+    t.like(Object.getOwnPropertyDescriptor(a, '0'), {
+      value: 0,
+      writable: true,
+      enumerable: true,
+    });
+    a[0] = 7;
+    t.is(a[0], 7, 'index elements remain writable');
+    t.false(Object.isFrozen(a), 'typed array is frozen apart from its indexes');
+  });
+}

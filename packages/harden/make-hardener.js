@@ -307,12 +307,19 @@ const freezeTypedArray = array => {
     // This is analogous to the data of a hardened Map or Set,
     // so we carve out this exceptional behavior but make all other
     // properties non-configurable.
+    // As with SetIntegrityLevel (frozen), only data properties become
+    // non-writable: an accessor descriptor cannot carry `writable`.
+    // https://tc39.es/ecma262/#sec-setintegritylevel
+    // The getter and setter are hardened along with the other
+    // outbound links by the caller's traversal.
     if (!isCanonicalIntegerIndexString(name)) {
-      defineProperty(array, name, {
-        ...desc,
-        writable: false,
-        configurable: false,
-      });
+      defineProperty(
+        array,
+        name,
+        hasOwn(desc, 'value')
+          ? { ...desc, writable: false, configurable: false }
+          : { ...desc, configurable: false },
+      );
     }
   });
 };
