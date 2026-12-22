@@ -94,7 +94,17 @@ export default defineConfig(
   // overrides for tsd tests
   {
     files: ['**/*.test-d.ts'],
+    // tsd tests are checked by `tsd`, and some packages deliberately exclude
+    // them from tsconfig.json (they use `expectError`, which `tsc` rejects), so
+    // the project service can't find them. We still need the TypeScript parser
+    // to read the syntax, but we can't use type information.
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+      },
+    },
     rules: {
+      '@typescript-eslint/restrict-plus-operands': 'off',
       'no-useless-assignment': 'off',
       'no-restricted-globals': 'off',
       '@endo/no-polymorphic-call': 'off',

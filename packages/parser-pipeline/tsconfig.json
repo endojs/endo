@@ -10,7 +10,9 @@
   ],
   "exclude": [
     // ok to exclude; tsconfig.build.json excludes all of test anyway
-    "test/fixture/*-error.js"
+    "test/fixture/*-error.js",
+    // checked by tsd (`yarn test:types`), which handles `expectError`
+    "test/*.test-d.ts"
   ],
   "compilerOptions": {
     "stripInternal": true
