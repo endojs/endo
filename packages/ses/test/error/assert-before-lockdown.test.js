@@ -31,7 +31,9 @@ test('assert errors are not redacted before lockdown', t => {
 
 test('assert errors are redacted after lockdown with default errorTaming', t => {
   // Call lockdown with default (safe) error taming
-  lockdown();
+  lockdown({
+    errorTaming: 'safe',
+  });
 
   // Capture the post-lockdown Fail function
   const { Fail: postLockdownFail } = assert;
