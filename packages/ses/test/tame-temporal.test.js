@@ -33,8 +33,18 @@ test('tast Date.prototype.toTemporalInstant', t => {
     return;
   }
   // in start compartment with powerful Date
+  // `toISOString` always writes milliseconds, whereas `Instant` drops
+  // trailing zeros unless asked for a fixed precision.
   const d = new Date();
-  t.is(d.toISOString(), d.toTemporalInstant().toString());
+  t.is(
+    d.toISOString(),
+    d.toTemporalInstant().toString({ fractionalSecondDigits: 3 }),
+  );
+  const tens = new Date(Date.UTC(2026, 0, 1, 0, 0, 0, 130));
+  t.is(
+    tens.toISOString(),
+    tens.toTemporalInstant().toString({ fractionalSecondDigits: 3 }),
+  );
 });
 
 test('lockdown Temporal from Compartment is powerless', t => {
