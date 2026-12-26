@@ -18,6 +18,7 @@ import {
   AsyncGeneratorFunctionInstance,
 } from './commons.js';
 import { InertCompartment } from './compartment.js';
+import { isConstructorOfThisRealm } from './host-realm.js';
 
 /**
  * Object.getConstructorOf()
@@ -153,7 +154,7 @@ export const getAnonymousIntrinsics = () => {
     );
   }
 
-  if (typeof globalThis.URLSearchParams === 'function') {
+  if (isConstructorOfThisRealm(globalThis.URLSearchParams)) {
     // The URLSearchParams iterator prototype has no name on the global; it is
     // reachable only by walking an instance. Sample it so the whitelist pass
     // and harden reach it, mirroring `%ArrayIteratorPrototype%`.

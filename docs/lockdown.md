@@ -45,6 +45,7 @@ Each option is explained in its own section below.
 | `domainTaming`                   | `'safe'`         | `'unsafe'`                             | Node.js `domain` module    ([details](#domaintaming-options)) |
 | `legacyRegeneratorRuntimeTaming` | `'safe'`         | `'unsafe-ignore'`                      | regenerator-runtime ([details](#legacyregeneratorruntimetaming-options)) |
 | `urlBlobTaming`                 | `'retain'` | `'remove'`                        | `URL.createObjectURL` and `URL.revokeObjectURL` ([details](#urlblobtaming-options)) |
+| `foreignUrlTaming`               | `'wrap'`         | `'omit'`                               | `URL` and `URLSearchParams` from another realm ([details](#foreignurltaming-options)) |
 | `__hardenTaming__`               | `'safe'`         | `'unsafe'`                             | Making `harden` no-op for performance in trusted environments ([details](#__hardentaming__-options)) |
 
 In the absence of any of these options in lockdown arguments, lockdown will
@@ -67,6 +68,7 @@ for threading environment variables into a JavaScript program.
 | `domainTaming`                   | `LOCKDOWN_DOMAIN_TAMING`                     |                       |
 | `legacyRegeneratorRuntimeTaming` | `LOCKDOWN_LEGACY_REGENERATOR_RUNTIME_TAMING` |                       |
 | `urlBlobTaming`                 | `LOCKDOWN_URL_BLOB_TAMING`                  |                       |
+| `foreignUrlTaming`               | `LOCKDOWN_FOREIGN_URL_TAMING`                |                       |
 | `__hardenTaming__`               | `LOCKDOWN_HARDEN_TAMING`                     |                       |
 
 The options `mathTaming` and `dateTaming` are deprecated.
@@ -126,6 +128,47 @@ If `lockdown` does not receive a `urlBlobTaming` option, it will respect
 LOCKDOWN_URL_BLOB_TAMING=retain
 LOCKDOWN_URL_BLOB_TAMING=remove
 ```
+
+## `foreignUrlTaming` Options
+
+**Background**: Node.js does not contextify its web platform globals
+(https://github.com/nodejs/node/issues/28823). A `node:vm` context has no
+`URL` or `URLSearchParams` of its own, and a host that copies the main
+context's into a `vm` context (as test runners commonly do) gives that realm
+constructors whose prototype chains end in another realm's
+`Function.prototype` and `Object.prototype`. Lockdown cannot harden those
+without freezing the other realm, and cannot admit them without putting the
+other realm's unhardened intrinsics within every compartment's reach.
+
+```js
+lockdown(); // foreignUrlTaming defaults to 'wrap'
+// or
+lockdown({ foreignUrlTaming: 'wrap' });
+// vs
+lockdown({ foreignUrlTaming: 'omit' });
+```
+
+With the `'wrap'` option, the default, when both `URL` and
+`URLSearchParams` come from another realm, lockdown replaces them with a
+`URL` and a `URLSearchParams` of the locked-down realm that delegate parsing
+and serialization to the host's. They support the WHATWG URL Standard's
+constructors, `URL.canParse` and `URL.parse`, every `URL` accessor,
+`toString` and `toJSON`, and every `URLSearchParams` method and iterator.
+They omit `URL.createObjectURL` and `URL.revokeObjectURL`, and anything the
+host adds beyond the standard. Lockdown then tames and hardens the wrappers
+like any `URL` and `URLSearchParams`, and never reaches the host's. Values
+saved from the global object before lockdown keep the host's constructors.
+
+With the `'omit'` option, or when the wrappers cannot be installed (either
+constructor is missing or of this realm, a global binding is not
+configurable, or the host's prototypes lack a member the wrappers need),
+lockdown treats each foreign constructor as absent, as on XS, leaves the
+start compartment's binding as the host made it, and warns once.
+Compartments then have no `URL` unless endowed with one.
+
+On hosts whose `URL` and `URLSearchParams` are of the realm itself
+(browsers, Node.js outside `vm`, Deno, Bun) or absent (XS), this option has
+no effect.
 
 ## `regExpTaming` Options
 

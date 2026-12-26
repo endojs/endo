@@ -70,6 +70,18 @@ export interface RepairOptions {
    * compartment and every shared compartment share one tamed `URL`.
    */
   urlBlobTaming?: 'retain' | 'remove';
+  /**
+   * When the host's `URL` and `URLSearchParams` come from another realm, as
+   * in a Node.js `vm` context endowed with the main context's
+   * (https://github.com/nodejs/node/issues/28823):
+   *
+   * wrap (default): replace them with wrappers of this realm that delegate
+   * to the host's, then tame and harden the wrappers.
+   *
+   * omit: treat them as absent, as on XS, and leave the global bindings as
+   * the host made them.
+   */
+  foreignUrlTaming?: 'wrap' | 'omit';
 }
 
 // Deprecated in favor of the more specific RepairOptions

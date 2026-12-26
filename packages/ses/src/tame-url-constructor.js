@@ -6,6 +6,7 @@ import {
   defineProperties,
   globalThis,
 } from './commons.js';
+import { isConstructorOfThisRealm } from './host-realm.js';
 
 /**
  * Tame the host's `URL` constructor into a `Date`-style split: a powered
@@ -25,8 +26,9 @@ import {
  * collapses the split so the start compartment also receives the tamed
  * constructor and the blob methods are removed everywhere.
  *
- * On hosts that do not provide `URL` (notably XS), this returns no
- * intrinsics and lockdown proceeds without them, exactly as before.
+ * On hosts that do not provide `URL` (notably XS), or that provide one from
+ * another realm (a `node:vm` context endowed with the main context's `URL`),
+ * this returns no intrinsics and lockdown proceeds without them.
  *
  * @param {'retain' | 'remove'} [urlBlobTaming]
  */
@@ -35,6 +37,14 @@ export default function tameUrlConstructor(urlBlobTaming = 'retain') {
   if (typeof OriginalURL !== 'function') {
     // Host without `URL` (e.g. XS). Nothing to tame; compartments observe
     // its absence exactly as they do today.
+    return {};
+  }
+  if (!isConstructorOfThisRealm(OriginalURL)) {
+    // A `URL` from another realm, as when a host copies Node.js's `URL` into
+    // a `node:vm` context. Admitting it would put that realm's unhardened
+    // intrinsics within every compartment's reach, and taming it would
+    // rewrite the other realm's shared `URL.prototype.constructor`. Treat it
+    // as absent, as on XS. Lockdown reports it.
     return {};
   }
 
