@@ -26,7 +26,7 @@
     "lint-fix": "eslint --fix .",
     "lint:eslint": "eslint .",
     "lint:types": "tsc",
-    "test": "ava"
+    "test": "ava --config ../../ava-base.config.mjs"
   },
   "dependencies": {
     "@endo/bundle-source": "workspace:^",
@@ -72,12 +72,6 @@
   ],
   "publishConfig": {
     "access": "public"
-  },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
   },
   "typeCoverage": {
     "atLeast": 86.18
