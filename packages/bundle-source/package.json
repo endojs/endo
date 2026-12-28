@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "exit 0",
-    "test": "ava",
+    "test": "ava --config ../../ava-base.config.mjs",
     "test:xs": "exit 0",
     "lint-fix": "eslint --fix '**/*.js'",
     "lint": "yarn lint:types && yarn lint:eslint",
@@ -65,11 +65,6 @@
   "homepage": "https://github.com/endojs/endo#readme",
   "publishConfig": {
     "access": "public"
-  },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ]
   },
   "typeCoverage": {
     "atLeast": 69.54
