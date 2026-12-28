@@ -38,7 +38,7 @@
     "lint-fix": "eslint --fix .",
     "lint:eslint": "eslint .",
     "lint:types": "tsc",
-    "test": "ava && bin/ses-ava.cjs --only env --only raw"
+    "test": "ava --config ../../ava-base.config.mjs && bin/ses-ava.cjs --only env --only raw"
   },
   "dependencies": {
     "@endo/env-options": "workspace:^",
@@ -68,16 +68,11 @@
   "publishConfig": {
     "access": "public"
   },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
-  },
   "sesAvaConfigs": {
     "env": "test/_ava-environment.config.js",
     "not": "test/_ava-must-not-test.config.js",
-    "raw": "test/_ava-ses-ava-is-ava.config.js"
+    "raw": "test/_ava-ses-ava-is-ava.config.js",
+    "default": "../../ava-base.config.mjs"
   },
   "typeCoverage": {
     "atLeast": 72.22
