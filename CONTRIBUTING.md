@@ -45,6 +45,29 @@ Many issues can be anticipated locally by running:
   the published tarballs into a fresh consumer under SES lockdown. This is
   what CI runs, and is the most thorough local check of the publish flow.
 
+## Test configuration
+
+A test must not depend on the shell it runs from.
+SES and Endo read several environment variables (every `LOCKDOWN_*` lockdown
+option, `ENDO_RANK_STRINGS`, `ONLY_WELL_FORMED_STRINGS_PASSABLE`, `TRACK_TURNS`,
+`DEBUG` and others), and a developer may set any of them for good reason.
+So every AVA configuration in this repository extends
+[`ava-base.config.mjs`](./ava-base.config.mjs), whose `environmentVariables`
+give each of them the value that reads as unset.
+AVA sets these over the inherited environment in each worker, so a value in
+your shell does not reach the tests.
+A package names its AVA configuration with `ava --config` in its test script,
+or in `sesAvaConfigs`, not in a `package.json` `ava` property, because that
+cannot extend another file.
+Most packages name a root configuration such as `../../ava-base.config.mjs`
+directly; a package keeps its own `ava.config.mjs` only when it needs settings
+of its own, extending the base.
+`scripts/check-package-uniformity.mjs`, run by the lint job, checks both, and
+one row of the CI test job runs the tests with every knob set to a non-default
+value.
+To run tests under another value, override it in the configuration's
+`environmentVariables`.
+
 ## Creating a new package
 
 Run <code>[scripts/create-package.sh](./scripts/create-package.sh) $name</code>,
