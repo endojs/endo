@@ -1,5 +1,6 @@
+import base from './ava-base.config.mjs';
+
 export default {
+  ...base,
   require: ['ses'],
-  files: ['test/**/*.test.*'],
-  timeout: '2m',
 };
