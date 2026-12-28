@@ -43,7 +43,7 @@
     "lint:eslint": "eslint '**/*.js'",
     "lint:types": "tsc",
     "start": "node ./index.js",
-    "test": "ava",
+    "test": "ava --config ../../ava-base.config.mjs",
     "test:c8": "c8 ${C8_OPTIONS:-} ses-ava",
     "test:xs": "exit 0"
   },
@@ -81,10 +81,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
+  "sesAvaConfigs": {
+    "default": "../../ava-base.config.mjs"
   }
 }
