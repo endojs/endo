@@ -49,12 +49,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
-  },
   "typeCoverage": {
     "atLeast": 74.44
   }
