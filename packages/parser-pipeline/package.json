@@ -49,7 +49,7 @@
     "lint:types": "tsc",
     "postpack": "git clean -fX -e node_modules/",
     "prepack": "git clean -fX -e node_modules/ && tsc --build tsconfig.build.json",
-    "test": "ava",
+    "test": "ava --config ../../ava-base.config.mjs",
     "test:c8": "c8 ${C8_OPTIONS:-} ses-ava",
     "test:xs": "exit 0"
   },
@@ -76,12 +76,6 @@
   },
   "publishConfig": {
     "access": "public"
-  },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
   },
   "eslintConfig": {
     "extends": [
@@ -111,5 +105,8 @@
         }
       ]
     }
+  },
+  "sesAvaConfigs": {
+    "default": "../../ava-base.config.mjs"
   }
 }
