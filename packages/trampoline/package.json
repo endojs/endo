@@ -41,7 +41,7 @@
     "lint:eslint": "eslint .",
     "lint:types": "tsc",
     "test:types": "yarn build:types && tsd -f \"test/*.test-d.ts\"; yarn clean:types",
-    "test:ava": "ava",
+    "test:ava": "ava --config ../../ava-base.config.mjs",
     "test": "yarn test:types && yarn test:ava"
   },
   "devDependencies": {
@@ -58,12 +58,6 @@
     "*.js",
     "*.ts"
   ],
-  "ava": {
-    "files": [
-      "test/**/*.test.js"
-    ],
-    "timeout": "2m"
-  },
   "publishConfig": {
     "access": "public"
   },
