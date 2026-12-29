@@ -70,6 +70,7 @@ export interface RepairOptions {
    * compartment and every shared compartment share one tamed `URL`.
    */
   urlBlobTaming?: 'retain' | 'remove';
+  __rejectSomeDirectEvalExpressions__?: boolean;
 }
 
 // Deprecated in favor of the more specific RepairOptions

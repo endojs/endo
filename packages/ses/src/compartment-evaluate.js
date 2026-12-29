@@ -64,12 +64,17 @@ export const compartmentEvaluate = (compartmentFields, source, options) => {
     throw TypeError('first argument of evaluate() must be a string');
   }
 
+  const {
+    __rejectSomeDirectEvalExpressions__:
+      compartmentRejectSomeDirectEvalExpressions,
+  } = compartmentFields;
+
   // Extract options, and shallow-clone transforms.
   const {
     transforms = [],
     __evadeHtmlCommentTest__ = false,
     __evadeImportExpressionTest__ = false,
-    __rejectSomeDirectEvalExpressions__ = true, // Note default on
+    __rejectSomeDirectEvalExpressions__ = compartmentRejectSomeDirectEvalExpressions,
   } = options;
   const localTransforms = [...transforms];
   if (__evadeHtmlCommentTest__ === true) {

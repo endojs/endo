@@ -70,8 +70,9 @@ for safety, this rejection test is optional and can be suppressed.
 
 The compartment `evaluate` method has an optional options bag as its second
 argument. The SES-shim recognizes an `__rejectSomeDirectEvalExpressions__`
-option which defaults to `true`. Setting it to `false` suppresses this test and
-rejection.
+option. It defaults to the corresponding `lockdown` option, which itself
+defaults to `true`. An `evaluate` option overrides the lockdown default. Setting
+the option to `false` suppresses this test and rejection.
 
 The `__rejectSomeDirectEvalExpressions__` option begins and ends with double
 underbar as a reminder that it is present and meaningful only on the SES-shim.

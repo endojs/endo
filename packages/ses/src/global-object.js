@@ -75,6 +75,7 @@ export const setGlobalObjectConstantProperties = globalObject => {
  * @param {Function} args.makeCompartmentConstructor
  * @param {(object) => void} args.markVirtualizedNativeFunction
  * @param {Compartment} [args.parentCompartment]
+ * @param {boolean} [args.__rejectSomeDirectEvalExpressions__]
  */
 export const setGlobalObjectMutableProperties = (
   globalObject,
@@ -84,6 +85,7 @@ export const setGlobalObjectMutableProperties = (
     makeCompartmentConstructor,
     markVirtualizedNativeFunction,
     parentCompartment,
+    __rejectSomeDirectEvalExpressions__,
   },
 ) => {
   for (const [name, intrinsicName] of entries(universalPropertyNames)) {
@@ -120,6 +122,7 @@ export const setGlobalObjectMutableProperties = (
       {
         parentCompartment,
         enforceNew: true,
+        __rejectSomeDirectEvalExpressions__,
       },
     ),
   );
