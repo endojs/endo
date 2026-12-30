@@ -113,15 +113,9 @@
       }
     ]
   },
-  "ava": {
-    "files": [
-      "test/**/*.test.*",
-      "!test/**/*.node-condition.test.*"
-    ],
-    "timeout": "2m"
-  },
   "sesAvaConfigs": {
-    "node-condition": "test/_ava-node-condition.config.js"
+    "node-condition": "test/_ava-node-condition.config.js",
+    "default": "ava.config.mjs"
   },
   "typeCoverage": {
     "atLeast": 86.14

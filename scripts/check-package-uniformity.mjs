@@ -41,7 +41,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +51,19 @@ const SKEL_REL = 'packages/skel';
 const SKEL_ABS = path.join(repoRoot, SKEL_REL);
 
 let exitCode = 0;
+
+/**
+ * @param {string} absPath
+ * @returns {Promise<boolean>}
+ */
+const exists = async absPath => {
+  try {
+    await stat(absPath);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Report a finding and mark exit non-zero. The message shape mirrors the
@@ -141,6 +154,97 @@ const assertField = (pkg, json, path, expected) => {
     fail(
       `${pkg}: package.json ${path} expected '${expected}' actual '${actual}'`,
     );
+  }
+};
+
+/**
+ * Check that every AVA configuration in use extends ava-base.config.mjs.
+ *
+ * ava-base.config.mjs gives every SES and Endo environment knob the value
+ * that reads as unset, so that a variable in a developer's shell never
+ * decides a test (https://github.com/endojs/endo/issues/3400). AVA applies
+ * `environmentVariables` only from the configuration it loads, so every
+ * configuration a package's tests use must carry them: a package.json `ava`
+ * property cannot extend another file, so it is not allowed, and every
+ * ava.config.*, `sesAvaConfigs` entry, `--config` file and root
+ * ava-*.config.mjs must set each of the base's variables (to the base's
+ * value or, on purpose, another).
+ *
+ * @param {string[]} pkgs
+ */
+const checkAvaConfigs = async pkgs => {
+  const { environmentVariables: baseEnvironment } = await import(
+    pathToFileURL(path.join(repoRoot, 'ava-base.config.mjs')).href
+  );
+  /** @type {Map<string, string>} config file → who uses it */
+  const avaConfigs = new Map();
+  for (const name of (await readdir(repoRoot)).sort()) {
+    if (/^ava-.*\.config\.mjs$/.test(name)) {
+      avaConfigs.set(path.join(repoRoot, name), name);
+    }
+  }
+  for (const pkg of pkgs) {
+    const pkgAbs = path.join(repoRoot, pkg);
+    const json = JSON.parse(
+      await readFile(path.join(pkgAbs, 'package.json'), 'utf8'),
+    );
+    if (json.ava !== undefined) {
+      fail(
+        `${pkg}: package.json has an "ava" property; name a root ava-*.config.mjs with --config or in sesAvaConfigs instead`,
+      );
+    }
+    let hasDefaultConfig = false;
+    for (const name of ['ava.config.js', 'ava.config.mjs', 'ava.config.cjs']) {
+      const abs = path.join(pkgAbs, name);
+      if (await exists(abs)) {
+        hasDefaultConfig = true;
+        avaConfigs.set(abs, `${pkg}/${name}`);
+      }
+    }
+    for (const [key, file] of Object.entries(json.sesAvaConfigs || {})) {
+      avaConfigs.set(
+        path.resolve(pkgAbs, file),
+        `${pkg}: package.json .sesAvaConfigs.${key}`,
+      );
+    }
+    for (const [name, script] of Object.entries(json.scripts || {})) {
+      if (typeof script !== 'string') continue;
+      if (name !== 'test' && !name.startsWith('test:')) continue;
+      for (const match of script.matchAll(/--config[ =](\S+)/g)) {
+        avaConfigs.set(
+          path.resolve(pkgAbs, match[1]),
+          `${pkg}: package.json .scripts.${name}`,
+        );
+      }
+      if (
+        /(^|[\s;&|(])ava($|[\s;&|)])/.test(
+          script.replace(/--config[ =]\S+/g, ''),
+        ) &&
+        !/--config/.test(script) &&
+        !hasDefaultConfig
+      ) {
+        fail(
+          `${pkg}: package.json .scripts.${name} runs ava with neither --config nor an ava.config.mjs, so its tests do not extend ../../ava-base.config.mjs`,
+        );
+      }
+    }
+  }
+  for (const [abs, usedBy] of avaConfigs) {
+    const rel = path.relative(repoRoot, abs);
+    if (!(await exists(abs))) {
+      fail(`${usedBy}: AVA configuration ${rel} does not exist`);
+      continue;
+    }
+    const { default: config } = await import(pathToFileURL(abs).href);
+    const environment = (config && config.environmentVariables) || {};
+    const missing = Object.keys(baseEnvironment).filter(
+      key => !(key in environment),
+    );
+    if (missing.length > 0) {
+      fail(
+        `${rel}: AVA configuration does not extend ava-base.config.mjs; its environmentVariables lack ${missing.join(', ')}`,
+      );
+    }
   }
 };
 
@@ -270,6 +374,8 @@ const main = async () => {
       }
     }
   }
+
+  await checkAvaConfigs(pkgs);
 
   process.exit(exitCode);
 };

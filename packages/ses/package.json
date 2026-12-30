@@ -87,8 +87,8 @@
     "lint:eslint": "eslint .",
     "lint:types": "tsc",
     "prepare": "npm run clean && npm run build",
-    "qt": "ava",
-    "test": "tsd && ava",
+    "qt": "ava --config ../../ava-base.config.mjs",
+    "test": "tsd && ava --config ../../ava-base.config.mjs",
     "test:hermes": "./scripts/hermes-test.sh",
     "test:xs": "xst dist/ses.umd.js test/_lockdown-safe.js && node scripts/generate-test-xs.js && xst tmp/test-xs.js && rm -rf tmp",
     "postpack": "git clean -fX -e node_modules/"
@@ -129,12 +129,6 @@
   ],
   "publishConfig": {
     "access": "public"
-  },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
   },
   "typeCoverage": {
     "atLeast": 81.17

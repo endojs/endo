@@ -69,19 +69,11 @@
   "publishConfig": {
     "access": "public"
   },
-  "ava": {
-    "require": [
-      "@endo/ses-ava/prepare-endo-config.js"
-    ],
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
-  },
   "sesAvaConfigs": {
     "lockdown": "../../ava-endo-lockdown.config.mjs",
     "unsafe": "../../ava-endo-lockdown-unsafe.config.mjs",
-    "endo": "../../ava-endo-shims-only.config.mjs"
+    "endo": "../../ava-endo-shims-only.config.mjs",
+    "default": "../../ava-endo-prepare.config.mjs"
   },
   "typeCoverage": {
     "atLeast": 65.38

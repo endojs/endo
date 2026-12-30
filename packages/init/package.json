@@ -17,7 +17,7 @@
   },
   "scripts": {
     "build": "exit 0",
-    "test": "ava",
+    "test": "ava --config ../../ava-base.config.mjs",
     "test:xs": "exit 0",
     "lint-fix": "eslint --fix '**/*.js'",
     "lint": "yarn lint:types && eslint '**/*.js'",
@@ -57,11 +57,6 @@
     "url": "https://github.com/endojs/endo/issues"
   },
   "homepage": "https://github.com/endojs/endo#readme",
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ]
-  },
   "publishConfig": {
     "access": "public"
   },

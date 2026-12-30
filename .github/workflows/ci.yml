@@ -144,7 +144,43 @@ jobs:
         run: yarn build
 
       - name: Run yarn test
+        if: ${{ !(matrix.platform == 'ubuntu-latest' && matrix.node-version == '24.x') }}
         working-directory: ${{ env.WORKDIR }}
+        run: yarn test
+
+      # On one row, the tests run with every SES and Endo environment knob set
+      # to a non-default value, as a developer's shell might have them, to
+      # prove that no test inherits them
+      # (https://github.com/endojs/endo/issues/3400). ava-base.config.mjs sets
+      # each to the value that reads as unset, and
+      # scripts/check-package-uniformity.mjs requires every AVA configuration
+      # to extend it. A failure on this row alone points at a test that reads
+      # one of these from the shell.
+      - name: Run yarn test in a hostile environment
+        if: ${{ matrix.platform == 'ubuntu-latest' && matrix.node-version == '24.x' }}
+        working-directory: ${{ env.WORKDIR }}
+        env:
+          LOCKDOWN_ERROR_TAMING: unsafe
+          LOCKDOWN_ERROR_TRAPPING: none
+          LOCKDOWN_REPORTING: none
+          LOCKDOWN_UNHANDLED_REJECTION_TRAPPING: none
+          LOCKDOWN_REGEXP_TAMING: unsafe
+          LOCKDOWN_LOCALE_TAMING: unsafe
+          LOCKDOWN_CONSOLE_TAMING: unsafe
+          LOCKDOWN_OVERRIDE_TAMING: severe
+          LOCKDOWN_STACK_FILTERING: verbose
+          LOCKDOWN_DOMAIN_TAMING: unsafe
+          LOCKDOWN_EVAL_TAMING: unsafe-eval
+          LOCKDOWN_LEGACY_REGENERATOR_RUNTIME_TAMING: unsafe-ignore
+          LOCKDOWN_HARDEN_TAMING: unsafe
+          LOCKDOWN_URL_BLOB_TAMING: remove
+          LOCKDOWN_OVERRIDE_DEBUG: constructor
+          LOCKDOWN_OPTIONS: '{"errorTaming":"unsafe","overrideTaming":"severe"}'
+          ENDO_RANK_STRINGS: error-if-order-choice-matters
+          ONLY_WELL_FORMED_STRINGS_PASSABLE: enabled
+          TRACK_TURNS: enabled
+          DEBUG: label-instances
+          COMPARTMENT_LOAD_ERRORS: verbose
         run: yarn test
 
       - name: Restore working directory

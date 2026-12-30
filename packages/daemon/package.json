@@ -38,7 +38,7 @@
     "lint-fix": "eslint --fix .",
     "lint:eslint": "eslint .",
     "lint:types": "tsc",
-    "test": "ava",
+    "test": "ava --config ../../ava-base.config.mjs",
     "test:clean": "rm -rf tmp && yarn test"
   },
   "dependencies": {
@@ -86,12 +86,6 @@
   ],
   "publishConfig": {
     "access": "public"
-  },
-  "ava": {
-    "files": [
-      "test/**/*.test.*"
-    ],
-    "timeout": "2m"
   },
   "typeCoverage": {
     "atLeast": 97.21

@@ -44,7 +44,8 @@ export const lockdown = defaultOptions => {
   // a JSON encoding of the options bag to pass to the `lockdown` call. If so,
   // then `init` calls `lockdown` with those options. If there is no such
   // feature, `init` calls `lockdown` with appropriate settings for
-  // production use.
+  // production use. An empty environment variable counts as absent, so that a
+  // test configuration can give it a value that changes nothing.
 
   let optionsString;
   if (typeof LOCKDOWN_OPTIONS === 'string') {
@@ -54,7 +55,8 @@ export const lockdown = defaultOptions => {
     );
   } else if (
     typeof process === 'object' &&
-    typeof process.env.LOCKDOWN_OPTIONS === 'string'
+    typeof process.env.LOCKDOWN_OPTIONS === 'string' &&
+    process.env.LOCKDOWN_OPTIONS !== ''
   ) {
     optionsString = process.env.LOCKDOWN_OPTIONS;
     console.warn(
